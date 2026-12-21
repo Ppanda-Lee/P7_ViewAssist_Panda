@@ -1,0 +1,376 @@
+package com.p7.addons;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.SurfaceTexture;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.TextureView;
+import android.view.View;
+import android.graphics.drawable.Drawable;
+import android.widget.TextView;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
+/** Entry points called by the build-time overlay hooks. No new vehicle queries. */
+public final class OverlayGuard {
+    static final String ADB_ERROR = "ADB 读取异常";
+    static final String STRICT = "guard_signal_fresh", FREEZE = "guard_freeze";
+    static final String LIMIT = "guard_timeout";
+    static final String FAST = "prompt_frames";
+    static final FrameTiming timing = new FrameTiming();
+    private static volatile boolean fast = true;
+    private static volatile long narrowAt;
+    private static volatile long queuedAt;
+    private static volatile long lampPollAt;
+    private static volatile long lampPollCost;
+
+    public static void pollStart() {
+        DisplayPolicy p=signals;
+        if (p!=null) p.startLamps();
+        lampPollAt=now();
+    }
+    public static void pollDone(String reply) {
+        lampPollCost=now()-lampPollAt;
+        DisplayPolicy p=signals;
+        if (p!=null) p.lampReply(reply,now());
+    }
+    public static void pollFinish() {
+        DisplayPolicy p=signals;
+        if (p!=null) p.lampPoll.finish();
+    }
+    public static void vehicleStart() {
+        DisplayPolicy p=signals;
+        if (p!=null) p.vehicleStart(now());
+    }
+    public static void vehicleReply(String reply) {
+        DisplayPolicy p=signals;
+        if (p!=null) p.vehicleReply(reply,now());
+    }
+    public static void vehicleFinish() {
+        DisplayPolicy p=signals;
+        if (p!=null) p.vehiclePoll.finish();
+    }
+    public static boolean confirmOff(long elapsed) {
+        DisplayPolicy p=signals;
+        return p==null ? elapsed>=1200 : p.confirmOff(elapsed);
+    }
+    public static long interval(long original) {
+        // Keep the baseline cadence under load, during signal loss and on reversal.
+        DisplayPolicy p=signals;
+        long t=now();
+        if (!fast || p==null || !p.reason(t,true).isEmpty()
+                || !DisplayPolicy.fresh(p.leftAt,t) || !DisplayPolicy.fresh(p.rightAt,t)) return original;
+        return lampPollCost>=0 && lampPollCost<100 ? Math.min(220,original) : original;
+    }
+    public static void signal(String side,boolean on) {
+        long t=now();
+        DisplayPolicy p=signals;
+        if (p!=null && on) p.turnStarted(t);
+        timing.signal(side,on,t);
+    }
+    public static void dequeue(String side) {
+        timing.dequeue(side,now());
+    }
+    public static void opening() { timing.opening(now()); }
+    public static void opened() {
+        long t=now();
+        timing.opened(t);
+        queuedAt=t;
+    }
+    public static long sessionDelay() {
+        long t=now(), at=queuedAt;
+        queuedAt=0;
+        return fast && at>0 && t-at<100 && timing.active(t) ? 24L : 60L;
+    }
+    public static boolean reuseNarrow() {
+        long t=now();
+        DisplayPolicy p=signals;
+        return fast && p!=null && narrowAt>0 && t-narrowAt<=80 && p.reason(t,true).isEmpty();
+    }
+    private static void prepareLabel(View host) {
+        TextView label=host.findViewById(0x7f030039);
+        if (label!=null && !(label.getBackground() instanceof TurnArrow))
+            TurnArrow.bind(label,null,null);
+    }
+
+    // Only the underlying panel is dimmed. Camera, warning, close button and
+    // watchdog are on separate layers and never wait for this timeout.
+    private static final Panel primaryPanel=new Panel(), secondaryPanel=new Panel();
+    private static final class Panel implements Runnable {
+        private View view;
+        private Drawable background;
+        private int alpha;
+
+        void prepare(View host) {
+            run();
+            if (host==null || host.getBackground()==null ||
+                    !host.getContext().getSharedPreferences("cameraassist",0)
+                            .getBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,false)) return;
+            view=host;
+            background=host.getBackground().mutate();
+            alpha=background.getAlpha();
+            background.setAlpha(alpha/8);
+            if (!host.postDelayed(this,150)) run();
+        }
+
+        public void run() {
+            if (view==null) return;
+            view.removeCallbacks(this);
+            if (view.getBackground()==background) background.setAlpha(alpha);
+            background=null;
+            view=null;
+        }
+    }
+    private static String hiddenSide,hiddenType;
+    public static boolean skipSecondary(String side,String type) {
+        if(side!=null && side.equals(hiddenSide) && type!=null && type.equals(hiddenType)) return true;
+        hiddenSide=hiddenType=null;
+        return false;
+    }
+    private static void corner(View v,boolean done) {
+        if(v==null || !(v.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams)) return;
+        android.widget.FrameLayout.LayoutParams lp=(android.widget.FrameLayout.LayoutParams)v.getLayoutParams();
+        lp.gravity=android.view.Gravity.BOTTOM|(done?android.view.Gravity.RIGHT:android.view.Gravity.LEFT);
+        lp.setMarginStart(20);
+        lp.setMarginEnd(20);
+        lp.setMargins(20,0,20,20);
+        lp.width=done?116:68;
+        lp.height=68;
+        v.setLayoutParams(lp);
+        v.setPadding(0,0,0,0);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xb315161a);
+        bg.setCornerRadius(done?18:34);
+        bg.setStroke(1,0x66ffffff);
+        v.setBackground(bg);
+        if(v instanceof TextView) {
+            TextView t=(TextView)v;
+            t.setGravity(android.view.Gravity.CENTER);
+            t.setText(done?"完成":"×");
+            t.setTextColor(0xffffffff);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,done?26:44);
+        }
+        v.setContentDescription(done?"完成并保存":"关闭影像");
+        v.bringToFront();
+    }
+    public static void editorDone(View view) { corner(view,true); }
+    public static void primaryAdded(View host) {
+        OverlayCorners.applyWindow(host);
+        prepareLabel(host);
+        primaryPanel.prepare(host);
+        corner(host.findViewById(0x7f030037),false);
+    }
+    public static void secondaryAdded(Object service,View host) {
+        OverlayCorners.applyWindow(host);
+        prepareLabel(host);
+        secondaryPanel.prepare(host);
+        View close=host.findViewById(0x7f030037);
+        if(close==null) return;
+        corner(close,false);
+        close.setVisibility(View.VISIBLE);
+        close.setContentDescription("关闭副窗");
+        close.setOnClickListener(v->{
+            try {
+                hiddenSide=(String)field(service,"slotSSide").get(service);
+                hiddenType=(String)field(service,"slotSType").get(service);
+                invoke(service,"evaluateSlots","secondary_close");
+            } catch(ReflectiveOperationException | RuntimeException error) {
+                hiddenSide=hiddenType=null;
+                Log.w("P7Addons","secondary close",error);
+            }
+        });
+    }
+    public static void primaryFrame() { primaryPanel.run(); timing.frame("P",now()); }
+    public static void secondaryFrame() { secondaryPanel.run(); timing.frame("S",now()); }
+    static String timeReport() {
+        return "最近灯光查询 "+(lampPollAt==0?"—":lampPollCost+" ms")+"    等待间隔 "+interval(300)+" ms\n"
+                +timing.report();
+    }
+    static volatile DisplayPolicy signals;
+    static volatile long inputAt, inputTimestamp, primaryAt, secondaryAt;
+    private static volatile boolean strict = true;
+    private static volatile String reason = "";
+    private static volatile boolean needReview;
+    private static volatile String lastModeBlock;
+    private static int lampMask;
+    private static boolean reportedError;
+    static long now() { return SystemClock.elapsedRealtime(); }
+
+    public static void begin(Object service) {
+        end();
+        ProfileStore.initialize((Context)service);
+        LivePreview.bind(service);
+        BranchBrightnessHook.prepare((Context)service);
+        signals = new DisplayPolicy(now());
+        fast = ((Context)service).getSharedPreferences("cameraassist",0).getBoolean(FAST,true);
+        strict = ((Context)service).getSharedPreferences("cameraassist",0).getBoolean(STRICT,true);
+    }
+
+    public static void end() {
+        hiddenSide=hiddenType=null;
+        LivePreview.bind(null);
+        primaryPanel.run();
+        secondaryPanel.run();
+        WarningBars.clear();
+        BranchBrightnessHook.reset();
+        signals = null;
+        reason = "";
+        lastModeBlock = null;
+        needReview = false;
+        lampMask = 0;
+        inputAt = inputTimestamp = primaryAt = secondaryAt = 0;
+        narrowAt=queuedAt=lampPollAt=lampPollCost=0;
+        timing.signal(null,false,now());
+        FrameWatch.stop();
+    }
+
+    public static void gear(int value) {
+        DisplayPolicy p=signals;
+        if (p!=null) p.gearSample(value,false,now());
+    }
+    public static void left(boolean on) { DisplayPolicy p=signals; if (p!=null) p.lamp(true,on,now()); }
+    public static void right(boolean on) { DisplayPolicy p=signals; if (p!=null) p.lamp(false,on,now()); }
+    public static void factory(boolean on, boolean parsed) {
+        DisplayPolicy p=signals;
+        if (p!=null) p.focusSample(on,parsed,now());
+    }
+    public static boolean allowTurn(String side) {
+        DisplayPolicy p=signals;
+        return !strict || p==null || DisplayPolicy.fresh("LEFT".equals(side)?p.leftAt:p.rightAt, now());
+    }
+    public static void narrow(boolean on) {
+        DisplayPolicy p=signals;
+        if (p != null) {
+            long t=now();
+            p.visibility(false,on,t);
+            narrowAt=t;
+        }
+    }
+
+    public static void input(SurfaceTexture texture) {
+        try {
+            long stamp=texture.getTimestamp();
+            if (stamp != inputTimestamp) { inputTimestamp=stamp; inputAt=now(); timing.input(inputAt); }
+        } catch (RuntimeException ignored) { }
+    }
+    public static void output(String slot,boolean success) {
+        if (!success) return;
+        timing.swap(slot,now());
+        if ("P".equals(slot)) primaryAt=now();
+        if ("S".equals(slot)) secondaryAt=now();
+    }
+
+    private static Field field(Object service, String name) throws ReflectiveOperationException {
+        Field f=service.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    private static String check(Object service) {
+        DisplayPolicy p=signals;
+        if (p==null) return DisplayPolicy.WAIT;
+        String why=p.reason(now(),strict);
+        if (!why.isEmpty()) return why;
+        try {
+            if (field(service,"factoryCameraActive").getBoolean(service)) return DisplayPolicy.FACTORY;
+            if (field(service,"narrowActive").getBoolean(service)) return DisplayPolicy.NARROW;
+            if (field(service,"rExitSuppressUntilMs").getLong(service)>System.currentTimeMillis())
+                return DisplayPolicy.HOLD;
+        } catch (ReflectiveOperationException | RuntimeException e) { return DisplayPolicy.WAIT; }
+        return "";
+    }
+
+    public static boolean blocked(Object service) {
+        return blocked(service,false);
+    }
+
+    private static boolean blocked(Object service, boolean writingMode) {
+        String why=check(service);
+        if (!why.isEmpty()) {
+            if (writingMode) lastModeBlock=why;
+            reason=why;
+            needReview=true;
+            return true;
+        }
+        return false;
+    }
+
+    // Last check at the shared AVM setter, after the potentially slow
+    // narrow-window query and parameter conversion.
+    public static boolean blockModeWrite(Object service) {
+        return blocked(service,true);
+    }
+
+    private static void invoke(Object service, String method, String... args) throws ReflectiveOperationException {
+        Method m=service.getClass().getDeclaredMethod(method,
+                args.length==0 ? new Class<?>[0] : new Class<?>[]{String.class});
+        m.setAccessible(true);
+        m.invoke(service,(Object[]) args);
+    }
+
+    static void tick(Object service, SharedPreferences prefs, TextureView primary, TextureView secondary) {
+        LivePreview.check(service);
+        strict=prefs.getBoolean(STRICT,true);
+        fast=prefs.getBoolean(FAST,true);
+        if (signals==null) return;
+        try {
+            reason=check(service);
+            if (!reason.isEmpty()) {
+                needReview=true;
+                if (field(service,"slotPShown").getBoolean(service)
+                        || field(service,"slotSShown").getBoolean(service)) invoke(service,"hideAllSlots");
+                if (field(service,"cameraDevice").get(service)!=null) invoke(service,"closeCameraOnly");
+                FrameWatch.stop();
+                return;
+            }
+            DisplayPolicy p=signals;
+            long t=now();
+            int fresh=(DisplayPolicy.fresh(p.leftAt,t)?1:0) | (DisplayPolicy.fresh(p.rightAt,t)?2:0);
+            if (strict && fresh!=lampMask) needReview=true;
+            lampMask=fresh;
+            if (needReview) {
+                needReview=false;
+                if (!field(service,"slotPShown").getBoolean(service)
+                        && !field(service,"slotSShown").getBoolean(service)) invoke(service,"resetAvmSendMemo");
+                invoke(service,"evaluateSlots","重新核对当前需求");
+            }
+            FrameWatch.update(prefs,primary,secondary,field(service,"glRelayMode").getBoolean(service));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            if (!reportedError) Log.w("P7Addons","overlay state unavailable",e);
+            reportedError=true;
+        }
+    }
+
+    static String status() {
+        DisplayPolicy p=signals;
+        if (p==null) return "已启动";
+        long t=now();
+        if (p.lampPoll.failed() || p.vehiclePoll.failed()) return ADB_ERROR;
+        String state=p.reason(t,true);
+        if (!state.isEmpty()) return state;
+        if (!reason.isEmpty()) return reason;
+        if (!DisplayPolicy.fresh(p.leftAt,t) || !DisplayPolicy.fresh(p.rightAt,t))
+            return t-p.start>DisplayPolicy.FRESH_MS ? "灯光异常" : "等待灯光";
+        return "信号正常";
+    }
+
+    static boolean canCapture() {
+        DisplayPolicy p=signals;
+        return p!=null && p.gear==4 && p.reason(now(),true).isEmpty();
+    }
+
+    static String age(long at) { return at==0 ? "—" : Math.max(0, now()-at)+" ms"; }
+    static String report() {
+        DisplayPolicy p=signals;
+        if (p==null) return "监听未启动";
+        String channel = p.lampPoll.failed() ? (p.vehiclePoll.failed() ? "灯光和车辆" : "灯光")
+                : p.vehiclePoll.failed() ? "车辆" : "";
+        String warning = channel.isEmpty() ? "" : channel+"查询已连续失败至少 3 次，请检查 ADB 地址、端口和授权。\n";
+        return warning+status()+"   ·   最近有效采样距今\n挡位 "+age(p.gearAt)+"    前台 "+age(p.focusAt)
+                +"\n左灯 "+age(p.leftAt)+"    右灯 "+age(p.rightAt)
+                +"\n全景模式写入前拦截 · 本次连接最近原因  "+(lastModeBlock==null?"—":lastModeBlock)
+                +"\n相机输入 "+age(inputAt)+"    GL 主 / 副 "+age(primaryAt)+" / "+age(secondaryAt)
+                +"\n窗口主 / 副 "+FrameWatch.report();
+    }
+}

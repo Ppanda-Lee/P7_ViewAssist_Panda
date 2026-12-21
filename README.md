@@ -1,0 +1,42 @@
+<p align="center"><img src="app/artwork/panda-192.png" alt="熊猫取景框" width="92"></p>
+
+# P7 全视影像 · 熊猫版
+
+小鹏 P7 车主维护的转向侧后影像工具。针对 **8295P 车机、Android 12** 开发，基于 [Hades-Heyds 的 P7_ViewAssist](https://github.com/Hades-Heyds/P7_ViewAssist) 修改。改版维护者为[熊猫](https://github.com/Ppanda-Lee)。
+
+**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/Ce2.1.4)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+
+> Ce2.1.4 尚未完成实车验证。已针对「倒车时打灯，原厂全景偶尔变成四路画面」增加保护，尚未确认故障根因。仅限停车测试。若原厂影像异常，立即停止测试并关闭影像浮窗总开关。
+
+![Ce2.1.4 画面页夜间模拟图](docs/Ce2.1.4/right-night.png)
+
+上图按车主 1440 × 1080 右侧分屏和界面代码绘制。状态栏、信号和授权状态为示例。[左侧分屏](docs/Ce2.1.4/left-night.png) · [顶部位置对比](docs/Ce2.1.4/headers-night.png)
+
+## 可以做什么
+
+| 页面 | 常用功能 |
+| --- | --- |
+| 画面 | 左右视角实时预览、拖动取景、双指缩放、镜像和畸变校正。GPU 分区调节亮度，提供自然、标准、增强三档 |
+| 窗口布局 | 设置左右单窗、打灯与另一侧预警同时触发时的副窗，以及双闪双窗的位置和大小 |
+| 预警 | 配置盲区与开门预警提示、左右文字框和影像红边 |
+| 系统 | 检查授权、信号时效、首帧响应、画面冻结和原厂让位状态 |
+
+## 第一次使用
+
+1. 在 [Releases](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases) 下载 APK 和同名校验文件。安装前核对车型、平台和已有版本的签名。请勿为覆盖安装而直接卸载旧版，先记录设置。
+2. 在车机允许的安装环境中安装。应用需要相机和悬浮窗权限，灯光及车辆状态读取依赖本机 ADB 授权。只在自己有权管理的车机上使用。
+3. 停车后打开「画面」，检查顶部信号与授权状态，再分别预览左右视角。按[停车检查说明](docs/Ce2.1.4/停车检查.md)核对原厂影像优先级。
+
+取景及亮度处理只作用于已有影像。镜头存在遮挡，画面可能延迟或冻结，无法据此确认盲区内无人或无车。
+
+## 开发
+
+[构建与测试](BUILD.md) 介绍如何从公开源码生成未签名 APK。此仓库含熊猫版 Java 源码、GLSL、测试、构建工具、界面素材，以及从 branch 5.5 底包提取的主程序 Smali 和已编译 Android 资源。没有该底包的原始 Java 工程。构建无需原始 APK、维护者的签名文件或历史连接密钥。
+
+## 致谢与许可
+
+感谢 [Hades-Heyds](https://github.com/Hades-Heyds/P7_ViewAssist) 提供原始项目，感谢参与停车测试并反馈问题的车友。昼夜模式的回退设计参考了 zgaiss 的 p7-8295-assistant。
+
+Copyright (c) Hades-Heyds. All rights reserved.
+
+沿用原作者的[自定义许可](LICENSE)。允许个人学习、研究与非商业用途使用。二次分发须取得原作者授权并保留版权声明和原项目地址。公开源码不代表允许商业转售。

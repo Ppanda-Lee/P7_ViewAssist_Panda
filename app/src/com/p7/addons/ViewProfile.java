@@ -1,0 +1,72 @@
+package com.p7.addons;
+
+/** Coordinates use source pixels relative to the centre of a physical quadrant. */
+final class ViewProfile {
+    static final String[] NAMES = {"经典 820A", "均衡广角", "侧后变道", "近车身", "自定义", "中后视野", "后视镜视野"};
+    static final int ROAD = 6;
+    static final int CUSTOM = 4;
+    static final int REAR = 5;
+    static final int NEAR = 3;
+    final int preset, x, y, rotation, span, correction;
+    final boolean road;
+
+    ViewProfile(int preset, int x, int y, int rotation, int span, int correction) {
+        this(preset,x,y,rotation,span,correction,preset==ROAD);
+    }
+
+    ViewProfile(int preset, int x, int y, int rotation, int span, int correction, boolean road) {
+        this.road = road;
+        this.preset = clamp(preset, 0, NAMES.length - 1);
+        this.x = clamp(x, -200, 200);
+        this.y = clamp(y, -110, 110);
+        this.rotation = clamp(rotation, -350, 350);
+        this.span = clamp(span, 200, 520);
+        this.correction = clamp(correction, -1, 100);
+    }
+
+    static int clamp(int n, int lo, int hi) { return Math.max(lo, Math.min(hi, n)); }
+
+    static ViewProfile preset(int index, boolean left) {
+        int sign = left ? -1 : 1;
+        switch (index) {
+            case 0: return new ViewProfile(0, sign*119, -8, -sign*162, 350, -1);
+            case 2: return new ViewProfile(2, sign*138, -23, -sign*125, 302, -1);
+            case NEAR: return new ViewProfile(NEAR, sign*56, 48, -sign*100, 316, -1);
+            case REAR: return new ViewProfile(REAR, sign*92, 0, -sign*162, 388, -1);
+            // Roll is applied before the user's mirror. In the mirrored
+            // view these are +11° right and -10.5° left relative to Ce1.32.
+            case ROAD: return new ViewProfile(ROAD,sign*173,6,left?215:-220,305,100);
+            // Trial framing for both near traffic and the adjacent lane.
+            default: return new ViewProfile(1, sign*86, -14, left ? 90 : -100, 388, -1);
+        }
+    }
+
+    ViewProfile asCustom() {
+        return new ViewProfile(CUSTOM, x, y, rotation, span, correction,road);
+    }
+
+    boolean sameView(ViewProfile other) {
+        return x==other.x && y==other.y && rotation==other.rotation &&
+                span==other.span && correction==other.correction && road==other.road
+                && wide()==other.wide();
+    }
+
+    double degrees(boolean left) {
+        return preset == 0 || preset == REAR ? (left ? 16.15 : -16.15) : rotation / 10.0;
+    }
+
+    boolean wide() { return preset != 0; }
+
+    // Without the projection shader keep the chosen rearward crop in the
+    // TextureView instead of displaying the centred shader input aperture.
+    ViewProfile forDisplay(int strength) {
+        return road && strength==0 ? new ViewProfile(CUSTOM,x,y,rotation,span,0,true) : this;
+    }
+
+    // Soften the outer edge at the three automatic levels. Explicit per-side
+    // percentages keep their old scale, including full correction at 100%.
+    int strength(int level) {
+        if (level <= 0) return 0;
+        return correction < 0 ? clamp(level, 1, 3)*70 : Math.round(correction*2.4f);
+    }
+}

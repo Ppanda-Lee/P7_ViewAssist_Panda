@@ -1,0 +1,146 @@
+package com.p7.addons;
+
+import android.opengl.GLES20;
+import android.os.Build;
+import android.util.Log;
+
+/**
+ * Android 12 (API 32) and older fallback for the fisheye undistortion.
+ *
+ * <p>Those ROMs do not have RuntimeShader.  The app's existing camera relay
+ * already copies the camera through an OpenGL ES external texture, so the
+ * same radial inverse-barrel remap can be done by its fragment shader.  This
+ * class only publishes per-slot states to the relay shader; the relay itself
+ * queries the uniform location and uploads the values on its GL thread.
+ */
+public final class DewarpGles {
+
+    private static final String TAG = "P7Addons";
+
+    // Coordinates are normalised by the 720px buffer height, top-down.
+    private static final float CENTER_Y = 540f / 720f;
+    private static final float RADIUS = 360f / 720f;
+    private static final float CENTER_X_LEFT = 320f / 720f;
+    private static final float CENTER_X_RIGHT = 960f / 720f;
+    private static final float CENTER_X_DEFAULT = CENTER_X_LEFT;
+
+    // One immutable snapshot for the GL thread: level | P << 2 | S << 4.
+    private static volatile int config;
+    static final class Lens {
+        final int side, strength;
+        final RoadLens road;
+        Lens(boolean left, int strength, RoadLens road) {
+            this.side=left?1:2;
+            this.strength=strength;
+            this.road=road;
+        }
+    }
+    private static volatile Lens primary, secondary;
+    // One atomic snapshot keeps fixed and adaptive filtering mutually exclusive.
+    private static volatile int lighting;
+    static void night(boolean enabled, boolean raw) {
+        configureLight(enabled,raw,0);
+    }
+    static void configureLight(boolean fixed,boolean raw,int level) {
+        lighting=(fixed?4:0)|(raw?8:0)|level;
+    }
+    private static int revision=-1, savedLevel=-1;
+    private static Lens leftLens,rightLens;
+
+    private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level) {
+        ViewProfile p=ProfileStore.load(prefs,left);
+        return new Lens(left,p.strength(level),p.road ? new RoadLens(p) : null);
+    }
+
+    private DewarpGles() {
+    }
+
+    /**
+     * Called on assignment, and from the main service tick.
+     * sideP/sideS are the physical LEFT/RIGHT slots; mirroring is handled
+     * later by the TextureView transform and does not move the lens centre.
+     */
+    static void configure(boolean fisheye, int level, String sideP, String sideS,
+                          android.content.SharedPreferences prefs) {
+        int rev=prefs.getInt(ProfileStore.REVISION,0);
+        if (revision!=rev || level!=savedLevel) {
+            leftLens=lens(prefs,true,level);
+            rightLens=lens(prefs,false,level);
+            revision=rev; savedLevel=level;
+        }
+        primary=fisheye ? select(sideP) : null;
+        secondary=fisheye ? select(sideS) : null;
+        int state = encode(Build.VERSION.SDK_INT, fisheye, level, sideP, sideS);
+        if (state != config) {
+            config = state;
+            Log.i(TAG, "GL dewarp level=" + (state & 3) + " P=" + sideName(slot(state, "P"))
+                    + " S=" + sideName(slot(state, "S")));
+        }
+    }
+
+    private static Lens select(String side) {
+        Lens l="LEFT".equals(side)?leftLens:"RIGHT".equals(side)?rightLens:null;
+        return l!=null && (Build.VERSION.SDK_INT<33 || l.road!=null) ? l : null;
+    }
+
+    static int encode(int sdk, boolean fisheye, int level, String sideP, String sideS) {
+        int clamped = Math.max(0, Math.min(3, level));
+        int p = parseSide(sideP);
+        int s = parseSide(sideS);
+        return sdk >= 33 || !fisheye || clamped == 0 || (p | s) == 0
+                ? 0 : clamped | (p << 2) | (s << 4);
+    }
+
+    static int slot(int snapshot, String key) {
+        return "P".equals(key) ? ((snapshot >> 2) & 3)
+                : ("S".equals(key) ? ((snapshot >> 4) & 3) : 0);
+    }
+
+    /**
+     * Called by the patched GlCameraRelay DrawTask right after glUseProgram.
+     * The values are in 720p-height-normalised units, top-down.
+     */
+    public static void applyUniforms(int program, String key) {
+        int loc = GLES20.glGetUniformLocation(program, "uDewarp");
+        if (loc < 0) {
+            return;
+        }
+        Lens lens="P".equals(key)?primary:"S".equals(key)?secondary:LivePreview.lens(key);
+        // Every output shares the program. Write zero for raw and unrelated
+        // targets as well, even when the projection strength itself is zero.
+        int state=lighting;
+        boolean eligible=NightTone.useShader(key,true,(state&8)!=0,lens!=null);
+        int level=eligible && !AdaptiveGles.failed()?state&3:0;
+        AdaptiveGles.bind(program,level==0?0:AdaptiveTone.gain(level));
+        int night=GLES20.glGetUniformLocation(program,"uNight");
+        if(night>=0) GLES20.glUniform1f(night,
+                eligible && level==0 && (state&4)!=0?1f:0f);
+        if (lens==null || lens.strength<=0) {
+            GLES20.glUniform4f(loc, CENTER_X_DEFAULT, CENTER_Y, RADIUS, 0f);
+            return;
+        }
+        float centerX = lens.side == 1 ? CENTER_X_LEFT : CENTER_X_RIGHT;
+        if (lens.road!=null) {
+            int basis=GLES20.glGetUniformLocation(program,"uRoad");
+            RoadLens r=lens.road;
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(program,"uRoadRaw"),
+                    r.rawX/720f,r.rawY/720f,r.rc/720f,r.rs/720f);
+            GLES20.glUniformMatrix3fv(basis,1,false,lens.road.rays,0);
+            GLES20.glUniform4f(loc,centerX,CENTER_Y,RoadLens.APERTURE/720f,lens.strength/240f);
+        } else GLES20.glUniform4f(loc,centerX,CENTER_Y,RADIUS,-lens.strength/1000f);
+    }
+
+    private static int parseSide(String side) {
+        if ("LEFT".equalsIgnoreCase(side)) {
+            return 1;
+        }
+        if ("RIGHT".equalsIgnoreCase(side)) {
+            return 2;
+        }
+        return 0;
+    }
+
+    private static String sideName(int side) {
+        return side == 1 ? "LEFT" : (side == 2 ? "RIGHT" : "?");
+    }
+}
