@@ -221,8 +221,8 @@ public final class BranchFisheyeHook {
             }
 
             if (state.lastFisheye != fisheye || state.lastMirror != mirror || (fisheye && profileChanged)) {
-                invalidateWarning(readHost(service, state, true));
-                invalidateWarning(readHost(service, state, false));
+                refreshDecorations(readHost(service, state, true));
+                refreshDecorations(readHost(service, state, false));
                 boolean wasFisheye = state.lastFisheye;
                 state.lastFisheye = fisheye;
                 state.lastMirror = mirror;
@@ -545,7 +545,8 @@ public final class BranchFisheyeHook {
                 || "RIGHT".equalsIgnoreCase((String) side));
     }
 
-    private static void invalidateWarning(View host) {
+    private static void refreshDecorations(View host) {
+        TurnArrow.refresh(host);
         View glow = host == null ? null : host.findViewWithTag("bsd_red_overlay");
         if (glow != null) glow.invalidate();
     }

@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/Ce2.1.6)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**Ce2.1.6 同版修订**　左侧鱼眼预设微调，箭头和关闭按钮随镜像换边。已安装首包的车友请重新下载并覆盖安装。新版 APK 的 SHA-256 以 `83fe00b3d461` 开头。[停车检查](docs/Ce2.1.6/停车检查.md)
+
 > Ce2.1.6 尚未完成实车验证。已针对「倒车时打灯，原厂全景偶尔变成四路画面」增加保护，尚未确认故障根因。仅限停车测试。若原厂影像异常，立即停止测试并关闭影像浮窗总开关。
 
 ![Ce2.1.6 画面页夜间模拟图](docs/Ce2.1.6/right-night.png)

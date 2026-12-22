@@ -28,16 +28,17 @@ final class ViewProfile {
 
     static ViewProfile preset(int index, boolean left) {
         int sign = left ? -1 : 1;
+        // Calibrate before mirroring. A -1.5 degree camera roll is clockwise
+        // on the mirrored left display. Saved custom angles bypass presets.
+        int trim = left ? -15 : 0;
         switch (index) {
-            case 0: return new ViewProfile(0, sign*119, -8, -sign*162, 350, -1);
-            case 2: return new ViewProfile(2, sign*138, -23, -sign*125, 302, -1);
-            case NEAR: return new ViewProfile(NEAR, sign*56, 48, -sign*100, 316, -1);
-            case REAR: return new ViewProfile(REAR, sign*92, 0, -sign*162, 388, -1);
-            // Roll is applied before the user's mirror. In the mirrored
-            // view these are +11° right and -10.5° left relative to Ce1.32.
-            case ROAD: return new ViewProfile(ROAD,sign*173,6,left?215:-220,305,100);
+            case 0: return new ViewProfile(0, sign*119, -8, -sign*162+trim, 350, -1);
+            case 2: return new ViewProfile(2, sign*138, -23, -sign*125+trim, 302, -1);
+            case NEAR: return new ViewProfile(NEAR, sign*56, 48, -sign*100+trim, 316, -1);
+            case REAR: return new ViewProfile(REAR, sign*92, 0, -sign*162+trim, 388, -1);
+            case ROAD: return new ViewProfile(ROAD,sign*173,6,(left?215:-220)+trim,305,100);
             // Trial framing for both near traffic and the adjacent lane.
-            default: return new ViewProfile(1, sign*86, -14, left ? 90 : -100, 388, -1);
+            default: return new ViewProfile(1, sign*86, -14, (left ? 90 : -100)+trim, 388, -1);
         }
     }
 
@@ -52,7 +53,7 @@ final class ViewProfile {
     }
 
     double degrees(boolean left) {
-        return preset == 0 || preset == REAR ? (left ? 16.15 : -16.15) : rotation / 10.0;
+        return preset == 0 || preset == REAR ? (left ? 14.65 : -16.15) : rotation / 10.0;
     }
 
     boolean wide() { return preset != 0; }

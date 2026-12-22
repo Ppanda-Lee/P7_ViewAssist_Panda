@@ -85,7 +85,7 @@ public class TurnViewChecks {
             SideView v=new SideView(p,left,826,518);
             check(ViewProfile.CUSTOM==4 && p.span==388 && p.y==0 && v.cy==540 &&
                     Math.abs(v.cx-(left?228:1052))<.001 &&
-                    p.degrees(left)==(left?16.15:-16.15),"Ce1.22 crop");
+                    p.degrees(left)==(left?14.65:-16.15),"rear crop");
         }
     }
 }

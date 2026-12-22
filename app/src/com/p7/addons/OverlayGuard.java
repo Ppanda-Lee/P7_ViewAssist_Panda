@@ -90,8 +90,9 @@ public final class OverlayGuard {
     }
     private static void prepareLabel(View host) {
         TextView label=host.findViewById(0x7f030039);
-        if (label!=null && !(label.getBackground() instanceof TurnArrow))
-            TurnArrow.bind(label,null,null);
+        if (label==null) return;
+        if (!(label.getBackground() instanceof TurnArrow)) TurnArrow.bind(label,null,null);
+        host.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->TurnArrow.position(v,label));
     }
 
     // Only the underlying panel is dimmed. Camera, warning, close button and
@@ -160,6 +161,7 @@ public final class OverlayGuard {
         prepareLabel(host);
         primaryPanel.prepare(host);
         corner(host.findViewById(0x7f030037),false);
+        TurnArrow.refresh(host);
     }
     public static void secondaryAdded(Object service,View host) {
         OverlayCorners.applyWindow(host);
@@ -168,6 +170,7 @@ public final class OverlayGuard {
         View close=host.findViewById(0x7f030037);
         if(close==null) return;
         corner(close,false);
+        TurnArrow.refresh(host);
         close.setVisibility(View.VISIBLE);
         close.setContentDescription("关闭副窗");
         close.setOnClickListener(v->{

@@ -1,5 +1,6 @@
 package com.p7.addons;
 
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -17,7 +18,7 @@ import android.widget.TextView;
 public final class TurnArrow extends Drawable implements Runnable {
     private static final int HALF_PERIOD = 400;
     private final boolean left;
-    private boolean hazards, night;
+    private boolean hazards, night, onLeft;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private int alpha = 255;
@@ -43,19 +44,58 @@ public final class TurnArrow extends Drawable implements Runnable {
         label.setContentDescription(visible ? (isLeft ? "左转向" : "右转向") : null);
         if (!visible) {
             label.setBackground(null);
+            placeControls((View)label.getParent(),false,false);
             label.setVisibility(View.GONE);
             return;
         }
         if (!(label.getBackground() instanceof TurnArrow)
                 || ((TurnArrow)label.getBackground()).left != isLeft) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,ArrowStyle.HEIGHT,Gravity.TOP);
-            lp.topMargin = ArrowStyle.TOP;
-            label.setLayoutParams(lp);
+            label.setLayoutParams(new FrameLayout.LayoutParams(
+                    ArrowStyle.WIDTH,ArrowStyle.HEIGHT,Gravity.BOTTOM|Gravity.LEFT));
             label.setBackground(new TurnArrow(isLeft));
         }
         ((TurnArrow)label.getBackground()).setNight(NightMode.isNight(label.getContext()));
         label.setVisibility(View.VISIBLE);
+        refresh((View)label.getParent());
+    }
+
+    // Keep the real close button, its touch target and its listener together.
+    private static void placeControls(View host,boolean turn,boolean arrowOnLeft) {
+        if (host==null) return;
+        // The optional drag hint normally occupies the lower right corner.
+        // Keep the editor's visibility/alpha, and free both corners during turns.
+        align(host.findViewById(0x7f030038),turn?Gravity.CENTER_HORIZONTAL:Gravity.END);
+        align(host.findViewById(0x7f030037),arrowOnLeft?Gravity.RIGHT:Gravity.LEFT);
+    }
+
+    private static void align(View control,int horizontal) {
+        if (control==null || !(control.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)control.getLayoutParams();
+        int gravity=Gravity.BOTTOM|horizontal;
+        if (lp.gravity!=gravity) {
+            lp.gravity=gravity;
+            control.setLayoutParams(lp);
+        }
+    }
+
+    static void refresh(View host) {
+        if (host==null) return;
+        View label=host.findViewById(0x7f030039);
+        if (label==null || !(label.getBackground() instanceof TurnArrow)) return;
+        TurnArrow arrow=(TurnArrow)label.getBackground();
+        SharedPreferences prefs=host.getContext().getSharedPreferences("cameraassist",0);
+        arrow.onLeft=ArrowStyle.onLeft(arrow.left,
+                prefs.getBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,false),
+                prefs.getBoolean(BranchFisheyeHook.KEY_MIRROR,false));
+        placeControls(host,true,arrow.onLeft);
+        position(host,label);
+    }
+
+    static void position(View host,View label) {
+        if (!(label.getBackground() instanceof TurnArrow)) return;
+        TurnArrow arrow=(TurnArrow)label.getBackground();
+        label.setTranslationX(ArrowStyle.center(host.getWidth(),arrow.onLeft)-ArrowStyle.WIDTH*.5f);
+        label.setTranslationY(ArrowStyle.HEIGHT*.5f-ArrowStyle.fromBottom(host.getHeight()));
     }
 
     private void setNight(boolean value) {
@@ -85,7 +125,7 @@ public final class TurnArrow extends Drawable implements Runnable {
     @Override public void draw(Canvas c) {
         Rect r = getBounds();
         int save = c.save();
-        c.translate(r.left+ArrowStyle.center(r.width(),left),r.exactCenterY());
+        c.translate(r.exactCenterX(),r.exactCenterY());
         paint.setColor(ArrowStyle.background(night));
         paint.setAlpha((paint.getAlpha()*alpha+127)/255);
         float w=ArrowStyle.WIDTH/2f,h=ArrowStyle.HEIGHT/2f;
