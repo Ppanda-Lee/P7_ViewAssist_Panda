@@ -753,7 +753,7 @@ public final class SettingsActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(cBg);
-        root.addView(buildHeader(), new LinearLayout.LayoutParams(-1, SettingsLayout.HEADER_HEIGHT));
+        root.addView(buildHeader(), new LinearLayout.LayoutParams(-1, layout.headerHeight));
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.HORIZONTAL);
         shell.setBackgroundColor(cBg);
@@ -985,16 +985,23 @@ public final class SettingsActivity extends Activity {
         view.setText(styled);
     }
 
-    private LinearLayout creditRow(String author,String url,boolean showFree) {
+    private LinearLayout creditRow(boolean panda) {
         LinearLayout row=new LinearLayout(this);
-        row.addView(line(author,layout.bodySize,secondary(),false),layout.authorWidth,-1);
-        row.addView(line("│   "+url,layout.bodySize,secondary(),false),
-                new LinearLayout.LayoutParams(0,-1,1));
-        if(showFree) {
-            TextView free=line(SettingsLayout.FREE,layout.actionSize,cText,false);
-            free.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-            row.addView(free,Math.max(132,px(220)),-1);
+        row.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout names=new LinearLayout(this);
+        TextView author=line(panda?SettingsLayout.PANDA:SettingsLayout.ORIGINAL,layout.authorSize,secondary(),false);
+        TextView url=line(panda?SettingsLayout.PANDA_URL:SettingsLayout.ORIGINAL_URL,layout.urlSize,secondary(),false);
+        TextView note=line(panda?SettingsLayout.SUPPORT:SettingsLayout.FREE,layout.noteSize,cText,false);
+        note.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        names.addView(author,layout.authorWidth,-1);
+        if (!layout.stackedCredits) {
+            names.addView(line("│",layout.urlSize,secondary(),false),SettingsLayout.CREDIT_SEPARATOR,-1);
+            names.addView(url,layout.urlWidth,-1);
         }
+        names.addView(note,layout.noteWidth,-1);
+        int lineHeight=layout.stackedCredits?layout.creditHeight/2:layout.creditHeight;
+        row.addView(names,-1,lineHeight);
+        if (layout.stackedCredits) row.addView(url,-1,lineHeight);
         return row;
     }
 
@@ -1003,7 +1010,7 @@ public final class SettingsActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         LinearLayout body=new LinearLayout(this);
         body.setPadding(layout.inset,SettingsLayout.SYSTEM_BAND,layout.end,6);
-        header.addView(body,-1,SettingsLayout.HEADER_RULE);
+        header.addView(body,-1,layout.headerHeight-18);
         LinearLayout identity=new LinearLayout(this);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(this);
@@ -1020,8 +1027,8 @@ public final class SettingsActivity extends Activity {
         LinearLayout info=new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         body.addView(info,new LinearLayout.LayoutParams(0,-1,1));
-        info.addView(creditRow(SettingsLayout.ORIGINAL,SettingsLayout.ORIGINAL_URL,false),-1,SettingsLayout.CREDIT_ROW);
-        info.addView(creditRow(SettingsLayout.PANDA,SettingsLayout.PANDA_URL,true),-1,SettingsLayout.CREDIT_ROW);
+        info.addView(creditRow(false),-1,layout.creditHeight);
+        info.addView(creditRow(true),-1,layout.creditHeight);
         LinearLayout status=new LinearLayout(this);
         tvLinkState=line("",layout.sectionSize,cText,false);
         overlayState=line("",layout.sectionSize,cText,false);
@@ -3020,7 +3027,8 @@ public final class SettingsActivity extends Activity {
                 + "\n系统：Android " + Build.VERSION.RELEASE
                 + "（API " + Build.VERSION.SDK_INT + "）"
                 + "\n"+SettingsLayout.ORIGINAL+"\n"+SettingsLayout.ORIGINAL_URL
-                + "\n"+SettingsLayout.PANDA+"\n"+SettingsLayout.PANDA_URL, 15f,
+                + "\n"+SettingsLayout.PANDA+"\n"+SettingsLayout.PANDA_URL
+                + "\n"+SettingsLayout.SUPPORT, 15f,
                 cSub, false);
         info.setLineSpacing(0f, 1.15f);
         info.setPadding(0, dp(12), 0, dp(12));
@@ -3035,7 +3043,7 @@ public final class SettingsActivity extends Activity {
                 .setView(box)
                 .setPositiveButton("关闭", null)
                 .setNeutralButton("原作者项目", (dialog, which) -> openCredit(SettingsLayout.ORIGINAL_URL))
-                .setNegativeButton("熊猫主页", (dialog, which) -> openCredit(SettingsLayout.PANDA_URL))
+                .setNegativeButton("下载 APK", (dialog, which) -> openCredit(SettingsLayout.DOWNLOAD_URL))
                 .show();
     }
 

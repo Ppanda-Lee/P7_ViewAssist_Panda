@@ -49,7 +49,7 @@ public final class OverlayGuard {
     }
     public static void vehicleFinish() {
         DisplayPolicy p=signals;
-        if (p!=null) p.vehiclePoll.finish();
+        if (p!=null) p.vehicleFinish(now());
     }
     public static boolean confirmOff(long elapsed) {
         DisplayPolicy p=signals;
@@ -188,6 +188,7 @@ public final class OverlayGuard {
                 +timing.report();
     }
     static volatile DisplayPolicy signals;
+    private static volatile boolean carryReverse;
     static volatile long inputAt, inputTimestamp, primaryAt, secondaryAt;
     private static volatile boolean strict = true;
     private static volatile String reason = "";
@@ -202,7 +203,9 @@ public final class OverlayGuard {
         ProfileStore.initialize((Context)service);
         LivePreview.bind(service);
         BranchBrightnessHook.prepare((Context)service);
-        signals = new DisplayPolicy(now());
+        DisplayPolicy policy=new DisplayPolicy(now());
+        if (carryReverse) policy.resumeReverse(now());
+        signals=policy;
         fast = ((Context)service).getSharedPreferences("cameraassist",0).getBoolean(FAST,true);
         strict = ((Context)service).getSharedPreferences("cameraassist",0).getBoolean(STRICT,true);
     }
@@ -214,6 +217,7 @@ public final class OverlayGuard {
         secondaryPanel.run();
         WarningBars.clear();
         BranchBrightnessHook.reset();
+        if (signals!=null) carryReverse=signals.reversePending();
         signals = null;
         reason = "";
         lastModeBlock = null;
@@ -238,6 +242,10 @@ public final class OverlayGuard {
     public static boolean allowTurn(String side) {
         DisplayPolicy p=signals;
         return !strict || p==null || DisplayPolicy.fresh("LEFT".equals(side)?p.leftAt:p.rightAt, now());
+    }
+    public static void windows(String dump) {
+        DisplayPolicy p=signals;
+        if (p!=null) p.windows(dump,now());
     }
     public static void narrow(boolean on) {
         DisplayPolicy p=signals;
@@ -367,7 +375,7 @@ public final class OverlayGuard {
         String channel = p.lampPoll.failed() ? (p.vehiclePoll.failed() ? "灯光和车辆" : "灯光")
                 : p.vehiclePoll.failed() ? "车辆" : "";
         String warning = channel.isEmpty() ? "" : channel+"查询已连续失败至少 3 次，请检查 ADB 地址、端口和授权。\n";
-        return warning+status()+"   ·   最近有效采样距今\n挡位 "+age(p.gearAt)+"    前台 "+age(p.focusAt)
+        return warning+status()+"\n"+p.vehicleReport(now())+"\n最近有效采样距今   挡位 "+age(p.gearAt)+"    前台 "+age(p.focusAt)
                 +"\n左灯 "+age(p.leftAt)+"    右灯 "+age(p.rightAt)
                 +"\n全景模式写入前拦截 · 本次连接最近原因  "+(lastModeBlock==null?"—":lastModeBlock)
                 +"\n相机输入 "+age(inputAt)+"    GL 主 / 副 "+age(primaryAt)+" / "+age(secondaryAt)

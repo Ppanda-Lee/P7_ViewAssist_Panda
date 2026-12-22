@@ -176,7 +176,11 @@ public final class BranchBrightnessHook {
     }
 
     private static void applyLighting(Context service, State state, SharedPreferences prefs, boolean night) {
-        if (night!=state.night) clearReadings();
+        if (night!=state.night) {
+            clearReadings();
+            TurnArrow.updateTheme(state.p,night);
+            TurnArrow.updateTheme(state.s,night);
+        }
         state.night=night;
         TextureView primary=state.p, secondary=state.s;
         int mode = prefs.getInt(KEY_BRIGHT, BRIGHT_DEFAULT);

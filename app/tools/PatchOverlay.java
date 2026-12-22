@@ -116,7 +116,11 @@ public final class PatchOverlay {
         once(".line 2103\n    :cond_4a\n    const/4 v3, 0x1\n\n    "+show, ".line 2103\n    :cond_4a");
         after(".line 2106\n    invoke-direct {p0, p1, v1}, "+S+"->applySlotTransform(Ljava/lang/String;Ljava/lang/String;)V",
                 "const/4 v3, 0x1\n    "+show);
-        for(String method:new String[]{"openCamera()V","renderSlot(Ljava/lang/String;)V","sendAvmMode(I)V"})
+        enter(".method private scheduleOpenRetry()Z",check+"const/4 v0, 0x0\n    return v0\n    :p7_continue");
+        before(".line 5676\n    :try_start_0",check+"return-void\n    :p7_continue");
+        for(String method:new String[]{"openCamera()V","renderSlot(Ljava/lang/String;)V","sendAvmMode(I)V",
+                "doRebuildSession()V","tryCamera1Fallback()V","recoverOverlayTexture(Ljava/lang/String;)V",
+                "recoverStalledOutput(Ljava/lang/String;)V"})
             enter(".method private "+method,check+"return-void\n    :p7_continue");
         // Delayed 360/narrow exits already call evaluateSlots() immediately afterwards.
         // Discard the old forced mode write. syncAvmMode will run if a slot is actually needed.
@@ -164,6 +168,16 @@ public final class PatchOverlay {
         save();
 
         load("SignalGate");
+        // Extend the two existing reads. Keep window headings so isOnScreen
+        // cannot be attributed to the wrong package when navigation owns focus.
+        String gearTail="AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV)";
+        String windows="Window #[0-9]+ Window\\\\{.*com\\\\.xiaopeng\\\\.xmart\\\\.camera";
+        if (text.split(java.util.regex.Pattern.quote(gearTail),-1).length!=3 ||
+                text.split(java.util.regex.Pattern.quote(windows),-1).length!=4)
+            throw new IllegalStateException("Unexpected SignalGate query count");
+        text=text.replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED)")
+                 .replace(windows,"Window #[0-9]+ Window\\\\{|isOnScreen=");
+        enter(".method private parseNarrow(Ljava/lang/String;)V",call("p1","windows(Ljava/lang/String;)V"));
         // Observe the existing main query, including the common exception exit.
         after(".line 269\n    const/4 v3, 0x1",call("","vehicleStart()V"));
         before(".line 270\n    if-eqz v4, :cond_19",call("v4","vehicleReply(Ljava/lang/String;)V"));

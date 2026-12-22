@@ -13,7 +13,8 @@ final class DisplayPolicy {
     volatile long gearAt, lampGearAt, focusAt, leftAt, rightAt, resumeAt;
     final long start;
     private volatile long confirmExitAt;
-    private boolean factoryInReply;
+    private final ParkingGuard parking = new ParkingGuard();
+    private boolean factoryInReply, gotGear, gotFocus;
     private long waitingForGearAt, vehicleStartedAt;
     private boolean lampGearDecoded;
 
@@ -46,11 +47,14 @@ final class DisplayPolicy {
 
     synchronized void vehicleStart(long now) {
         vehicleStartedAt=now;
+        gotGear=gotFocus=factoryInReply=false;
+        parking.start();
         vehiclePoll.start();
     }
 
     synchronized void vehicleReply(String reply, long now) {
         vehiclePoll.reply(reply);
+        parking.reply(reply,now);
         // The stock parser stops at the first focused window. In split
         // screen another activity can own focus while 360 is still resumed.
         factoryInReply = reply!=null && CAMERA_ACTIVITY.matcher(reply).find();
@@ -60,7 +64,28 @@ final class DisplayPolicy {
     synchronized void focusSample(boolean on, boolean parsed, long now) {
         if (!parsed && !factoryInReply) return;
         visibility(true,on || factoryInReply,now);
+        gotFocus=true;
         focusAt=now;
+    }
+
+    synchronized void windows(String dump, long now) { parking.windows(dump,now); }
+
+    synchronized void vehicleFinish(long now) {
+        vehiclePoll.finish();
+        boolean clear=gotGear && gotFocus && !factory && !narrow && confirmExitAt==0
+                && resumeAt==0 && waitingForGearAt==0
+                && (lampGear<0 || lampGear==gear || !fresh(lampGearAt,now));
+        parking.finish(vehicleStartedAt,now,gear,clear);
+    }
+
+    synchronized boolean reversePending() { return parking.armed(); }
+    synchronized void resumeReverse(long now) { parking.arm(now); }
+
+    synchronized String vehicleReport(long now) {
+        int g=fresh(gearAt,now)?gear:-1;
+        if (fresh(lampGearAt,now) && (lampGear==3 || (g!=3 && lampGearAt>gearAt))) g=lampGear;
+        return "挡位 "+(g==1?"D":g==2?"N":g==3?"R":g==4?"P":"未知")+"    "+parking.report(now)
+                +"\n原厂前台 "+(factory?"是":fresh(focusAt,now)?"否":"未知")+"    窄路窗口 "+(narrow?"是":"未检测到");
     }
 
     // One writer per existing worker. An empty reply or a thrown query counts
@@ -112,6 +137,8 @@ final class DisplayPolicy {
         // A vehicle query already in flight when the lamp changed can still
         // describe the preceding gear. Only a later query may clear WAIT.
         if (fromLamps || vehicleStartedAt > waitingForGearAt) waitingForGearAt=0;
+        if (value==3) parking.arm(now);
+        if (!fromLamps) gotGear=true;
         int previous = fromLamps ? lampGear : gear;
         if (previous == 3 && value != 3) confirmExitAt=now+350;
         if (fromLamps) { lampGear=value; lampGearAt=now; }
@@ -135,6 +162,7 @@ final class DisplayPolicy {
             factory = value;
         } else {
             if (narrow && !value) resumeAt = now + 350;
+            else if (!value && now>=resumeAt) resumeAt=0;
             narrow = value;
         }
     }
@@ -146,12 +174,12 @@ final class DisplayPolicy {
         if (factory) return FACTORY;
         if (narrow) return NARROW;
         if (waitingForGearAt!=0) return WAIT;
-        if (now < resumeAt) return HOLD;
+        if (resumeAt!=0) return HOLD;
         if (strict && (gear < 0 || !fresh(gearAt,now) || !fresh(focusAt,now))) {
             return now-start > FRESH_MS ? STALE : WAIT;
         }
         if (confirmExitAt!=0) return HOLD;
-        return OK;
+        return parking.reason(now);
     }
 
     static boolean stalled(long now, long start, long lastFrame, int limit) {

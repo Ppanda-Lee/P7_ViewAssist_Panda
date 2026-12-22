@@ -17,6 +17,19 @@ public final class SettingsLayoutChecks {
         check(p7.switchWidth == 100, "switch", 1440);
         check(p7.labelSize == 31 && p7.titleSize == 27 && p7.bodySize == 20, "type scale", 1440);
         check(!p7.singleColumn && new SettingsLayout(826).singleColumn, "split layout", 826);
+        check(SettingsLayout.PANDA_URL.equals("https://github.com/Ppanda-Lee/P7_ViewAssist_Panda"), "project home",1440);
+        check(SettingsLayout.DOWNLOAD_URL.equals("https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases"),
+                "download destination",1440);
+        check(SettingsLayout.SUPPORT.equals("技术支持：月光下一缕发丝&8295P车友们"),"support credit",1440);
+        check(!p7.stackedCredits && p7.headerHeight==224 && p7.noteSize==15 && p7.urlSize==19 && p7.authorSize==20,"wide header",1440);
+        check(new SettingsLayout(826).stackedCredits,"narrow header",826);
+        check(ArrowStyle.center(826,true)==182 && ArrowStyle.center(826,false)==644,"default arrows",826);
+        check(ArrowStyle.TOP+ArrowStyle.HEIGHT/2==34,"steady vertical position",826);
+        check(ArrowStyle.background(false)>>>24==153 && ArrowStyle.background(true)>>>24==77,"day/night opacity",826);
+        for(int w=100;w<=2400;w++) {
+            float left=ArrowStyle.center(w,true),right=ArrowStyle.center(w,false);
+            check(left+right==w && left<=right && left>=ArrowStyle.WIDTH/2+8,"arrow symmetry and margin",w);
+        }
         for (boolean night : new boolean[]{false, true}) {
             int green = SettingsLayout.permissionFill(night, true);
             check(((green >> 8) & 255) > ((green >> 16) & 255) && ((green >> 8) & 255) > (green & 255),
@@ -33,9 +46,13 @@ public final class SettingsLayoutChecks {
             SettingsLayout m = new SettingsLayout(width);
             check(m.brandWidth-m.inset-m.logo-m.logoGap >= 120,"brand room",width);
             check(width-m.brandWidth-m.end >= 495,"credit width",width);
-            int links=width-m.brandWidth-m.end-m.authorWidth;
-            check(links>=345 && links-Math.max(132,Math.round(220*Math.min(width/1440f,1f)))>=210,
-                    "project and author links",width);
+            int info=width-m.brandWidth-m.end;
+            check(m.urlWidth>=m.urlSize*24 && m.urlSize>=14,"full HTTPS width",width);
+            check(m.noteWidth>=m.noteSize*19 && m.noteSize<m.authorSize,"credit suffix",width);
+            check(m.authorWidth+m.noteWidth+(m.stackedCredits?0:m.urlWidth+SettingsLayout.CREDIT_SEPARATOR)
+                    ==info,"aligned right edge",width);
+            check(m.headerHeight==SettingsLayout.SYSTEM_BAND+2*m.creditHeight+SettingsLayout.STATUS_ROW+24,
+                    "status and safe inset",width);
             int item = m.navigation - 2 * m.inset;
             check(m.iconInset + m.icon + 4 <= m.labelInset, "icon overlap", width);
             check(m.labelInset + 2.2 * m.labelSize < item, "label clipping", width);

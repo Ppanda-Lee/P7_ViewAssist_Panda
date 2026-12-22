@@ -27,7 +27,7 @@ public final class PolicyChecks {
         p.focusSample(false,true,3251);
         expect(p.reason(3600,true).equals(DisplayPolicy.HOLD));
         p.focusSample(false,true,3610);
-        expect(p.reason(3611,true).isEmpty());
+        expect(p.reason(3611,true).equals("车速待确认"));
         p.vehicleStart(3700);
         p.startLamps();
         p.lampReply(lamp,3710);
@@ -53,14 +53,14 @@ public final class PolicyChecks {
         expect(p.reason(5100,false).equals(DisplayPolicy.HOLD));
         p.vehicleReply(nav,5110);
         p.focusSample(false,true,5111);
-        expect(p.reason(5112,true).isEmpty());
+        expect(p.reason(5112,true).equals("车速待确认"));
         p.startLamps();
         p.lampReply(lamp+"\n"+event+"value=30",5200);
         p.turnStarted(5201);
         expect(p.reason(5202,true).equals(DisplayPolicy.WAIT));
         p.vehicleStart(5300);
         p.gearSample(1,false,5380);
-        expect(p.reason(5381,true).isEmpty());
+        expect(p.reason(5381,true).equals("车速待确认"));
         System.out.println("PASS: late reverse, missing/conflicting gear, split 360, verified return");
     }
     public static void main(String[] args) {
@@ -78,7 +78,9 @@ public final class PolicyChecks {
         expect(p.reason(1449,true).equals(DisplayPolicy.HOLD));
         expect(p.reason(1450,true).equals(DisplayPolicy.HOLD));
         p.visibility(true,false,1451);
-        expect(p.reason(1451,true).isEmpty());
+        expect(p.reason(1451,true).equals(DisplayPolicy.HOLD));
+        p.visibility(false,false,1452);
+        expect(p.reason(1452,true).isEmpty());
         p.gear=3;
         expect(p.reason(1500,false).equals(DisplayPolicy.R));
         p.gear=2; p.lampGear=3; p.lampGearAt=1550;
@@ -101,7 +103,7 @@ public final class PolicyChecks {
         r.visibility(true,false,1149);
         expect(r.reason(1200,false).equals(DisplayPolicy.HOLD));
         r.visibility(true,false,1210);
-        expect(r.reason(1210,false).isEmpty());
+        expect(r.reason(1210,false).equals("车速待确认"));
         r.gearSample(3,true,1220);
         expect(r.reason(1220,false).equals(DisplayPolicy.R));
         r.gearSample(1,true,1250);

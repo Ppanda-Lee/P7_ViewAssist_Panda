@@ -15,11 +15,9 @@ import android.widget.TextView;
 
 /** Only TURN slots carry an indicator. Never derive the direction from video mirroring. */
 public final class TurnArrow extends Drawable implements Runnable {
-    private static final int SIGNAL_GREEN = 0xff00ae73;
-    private static final int DIM_GREEN = 0xff086b4a;
     private static final int HALF_PERIOD = 400;
     private final boolean left;
-    private boolean hazards;
+    private boolean hazards, night;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private int alpha = 255;
@@ -50,13 +48,25 @@ public final class TurnArrow extends Drawable implements Runnable {
         }
         if (!(label.getBackground() instanceof TurnArrow)
                 || ((TurnArrow)label.getBackground()).left != isLeft) {
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(64,44,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = 12;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,ArrowStyle.HEIGHT,Gravity.TOP);
+            lp.topMargin = ArrowStyle.TOP;
             label.setLayoutParams(lp);
             label.setBackground(new TurnArrow(isLeft));
         }
+        ((TurnArrow)label.getBackground()).setNight(NightMode.isNight(label.getContext()));
         label.setVisibility(View.VISIBLE);
+    }
+
+    private void setNight(boolean value) {
+        if (night!=value) { night=value; invalidateSelf(); }
+    }
+
+    static void updateTheme(View texture,boolean night) {
+        if(texture==null) return;
+        View label=texture.getRootView().findViewById(0x7f030039);
+        if(label!=null && label.getBackground() instanceof TurnArrow)
+            ((TurnArrow)label.getBackground()).setNight(night);
     }
 
     // Also runs for retained windows when only the opposite slot changes.
@@ -75,12 +85,17 @@ public final class TurnArrow extends Drawable implements Runnable {
     @Override public void draw(Canvas c) {
         Rect r = getBounds();
         int save = c.save();
-        c.translate(left ? r.left : r.right, r.top);
-        c.scale((left ? 1 : -1) * r.width()/64f, r.height()/44f);
+        c.translate(r.left+ArrowStyle.center(r.width(),left),r.exactCenterY());
+        paint.setColor(ArrowStyle.background(night));
+        paint.setAlpha((paint.getAlpha()*alpha+127)/255);
+        float w=ArrowStyle.WIDTH/2f,h=ArrowStyle.HEIGHT/2f;
+        c.drawRoundRect(-w,-h,w,h,13,13,paint);
+        c.scale(left?1:-1,1);
+        c.translate(-32,-22);
         // Shared time base keeps the two arrows in phase during hazards.
         long t = hazards ? SystemClock.uptimeMillis() : 0;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor((t / HALF_PERIOD) % 2 == 0 ? SIGNAL_GREEN : DIM_GREEN);
+        paint.setColor(ArrowStyle.color(night,(t / HALF_PERIOD) % 2 != 0));
         paint.setAlpha(alpha);
         c.drawPath(path,paint);
         c.restoreToCount(save);

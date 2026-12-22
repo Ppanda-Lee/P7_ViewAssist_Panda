@@ -4,13 +4,15 @@
 
 小鹏 P7 车主维护的转向侧后影像工具。针对 **8295P 车机、Android 12** 开发，基于 [Hades-Heyds 的 P7_ViewAssist](https://github.com/Hades-Heyds/P7_ViewAssist) 修改。改版维护者为[熊猫](https://github.com/Ppanda-Lee)。
 
-**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/Ce2.1.4)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/Ce2.1.6)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
-> Ce2.1.4 尚未完成实车验证。已针对「倒车时打灯，原厂全景偶尔变成四路画面」增加保护，尚未确认故障根因。仅限停车测试。若原厂影像异常，立即停止测试并关闭影像浮窗总开关。
+> Ce2.1.6 尚未完成实车验证。已针对「倒车时打灯，原厂全景偶尔变成四路画面」增加保护，尚未确认故障根因。仅限停车测试。若原厂影像异常，立即停止测试并关闭影像浮窗总开关。
 
-![Ce2.1.4 画面页夜间模拟图](docs/Ce2.1.4/right-night.png)
+![Ce2.1.6 画面页夜间模拟图](docs/Ce2.1.6/right-night.png)
 
-上图按车主 1440 × 1080 右侧分屏和界面代码绘制。状态栏、信号和授权状态为示例。[左侧分屏](docs/Ce2.1.4/left-night.png) · [顶部位置对比](docs/Ce2.1.4/headers-night.png)
+上图为 Android 12 模拟渲染，图标、信号和授权状态为示例。[窄屏预览](docs/Ce2.1.6/header-narrow-night.png) · [模拟诊断状态](docs/Ce2.1.6/health.png)
+
+倒挡结束后，若回到 D 挡，需连续两轮确认车速超过 11 km/h 且未检测到原厂影像占用，才会重新判断转向浮窗需求。停车等待不会超时恢复。普通低速行驶不设全局车速门槛。详见[停车检查和已知限制](docs/Ce2.1.6/停车检查.md)。
 
 ## 可以做什么
 
@@ -25,7 +27,7 @@
 
 1. 在 [Releases](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases) 下载 APK 和同名校验文件。安装前核对车型、平台和已有版本的签名。请勿为覆盖安装而直接卸载旧版，先记录设置。
 2. 在车机允许的安装环境中安装。应用需要相机和悬浮窗权限，灯光及车辆状态读取依赖本机 ADB 授权。只在自己有权管理的车机上使用。
-3. 停车后打开「画面」，检查顶部信号与授权状态，再分别预览左右视角。按[停车检查说明](docs/Ce2.1.4/停车检查.md)核对原厂影像优先级。
+3. 停车后打开「画面」，检查顶部信号与授权状态，再分别预览左右视角。按[停车检查说明](docs/Ce2.1.6/停车检查.md)核对原厂影像优先级。
 
 取景及亮度处理只作用于已有影像。镜头存在遮挡，画面可能延迟或冻结，无法据此确认盲区内无人或无车。
 
