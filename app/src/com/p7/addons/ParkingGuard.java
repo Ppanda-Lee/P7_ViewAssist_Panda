@@ -14,9 +14,11 @@ final class ParkingGuard {
             + "(?:\\bvalue=\\s*|\\bint32Values:\\s*\\[\\s*)(\\d{1,5})(?=[\\s,}\\]]|$)");
     private static final Pattern HEADER = Pattern.compile("Window #\\d+ Window\\{");
     private static final Pattern CAMERA = Pattern.compile("\\bcom\\.xiaopeng\\.xmart\\.camera(?=[/\\s}]|$)");
+    private static final Pattern NARROW = Pattern.compile("\\scom\\.xiaopeng\\.xmart\\.camera\\}");
+    private static final Pattern SCREEN = Pattern.compile("\\bisOnScreen=(true|false)\\b");
     private static final long SETTLE = 350, MAX_GAP = 1500;
     private static final float LIMIT = 11f;
-    private boolean armed, visible, mode21, windowUnknown;
+    private boolean armed, visible, mode21, windowUnknown, incompleteCamera;
     private long lastR, highAt, clearAt, windowAt, speedAt, modeAt;
     private int mode = -1;
     private float speed = Float.NaN;
@@ -39,7 +41,6 @@ final class ParkingGuard {
         if (avm.find()) {
             mode=Integer.parseInt(avm.group(1));
             modeAt=now;
-            if (mode21 && mode!=21) clearAt=now+SETTLE;
             mode21=mode==21;
         }
         Matcher record=SPEED.matcher(raw);
@@ -74,32 +75,41 @@ final class ParkingGuard {
 
     // Use only the screen state belonging to the exact camera window. A hidden
     // activity can remain in WindowManager long after its surface disappears.
-    void windows(String dump,long now) {
+    // -1 unknown, 0 no visible narrow window, 1 visible narrow window.
+    // Do not let a navigation window's visibility qualify a camera header.
+    int windows(String dump,long now) {
         boolean any=false, camera=false, onScreen=false, incomplete=false;
+        boolean narrowHeader=false, narrowVisible=false;
         if (dump!=null) for (String line:dump.split("\\r?\\n")) {
             if (HEADER.matcher(line).find()) {
                 if (camera) incomplete=true;
                 any=true;
                 camera=CAMERA.matcher(line).find();
-            } else if (camera && line.contains("isOnScreen=false")) {
+                narrowHeader=camera && NARROW.matcher(line).find();
+            } else if (camera) {
+                Matcher status=SCREEN.matcher(line);
+                if(!status.find()) continue;
+                if("true".equals(status.group(1))) {
+                    onScreen=true;
+                    narrowVisible|=narrowHeader;
+                }
                 camera=false;
-            } else if (camera && line.contains("isOnScreen=true")) {
-                onScreen=true;
-                break;
             }
         }
         if (!any || (!onScreen && (camera || incomplete))) {
             windowUnknown=true;
             newWindow=false;
             highAt=0;
-            return;
+            if(camera || incomplete) incompleteCamera=true;
+            return -1;
         }
         if (visible && !onScreen) clearAt=now+SETTLE;
         visible=onScreen;
-        windowUnknown=false;
+        incompleteCamera=windowUnknown=false;
         newWindow=true;
         windowAt=now;
-        if (!visible && !mode21 && now>=clearAt) clearAt=0;
+        if (!visible && now>=clearAt) clearAt=0;
+        return narrowVisible?1:0;
     }
 
     void finish(long start,long now,int gear,boolean clear) {
@@ -109,7 +119,7 @@ final class ParkingGuard {
         if (!armed) return;
         // Never release on an in-flight poll predating R, a cached gear or a
         // single speed spike. Require clear focus and a window check in each poll.
-        if (start<=lastR || !complete || !clear || visible || mode21 || clearAt!=0) {
+        if (start<=lastR || !complete || !clear || visible || clearAt!=0) {
             highAt=0;
         } else if (gear==4) {
             armed=false;
@@ -124,12 +134,14 @@ final class ParkingGuard {
         }
     }
 
+    boolean needsWindow() { return windowUnknown || incompleteCamera; }
+
     String reason(long now) {
         if (visible) return DisplayPolicy.FACTORY;
-        // A mode can linger without a foreground window. With an unobservable
-        // factory overlay, do not force a mode write to clear it ourselves.
-        if (mode21) return DisplayPolicy.NARROW;
-        if (windowUnknown || (windowAt>0 && !DisplayPolicy.fresh(windowAt,now))) return "窗口待确认";
+        // Only a recent clear snapshot can bridge a missing query. An
+        // explicit camera header without visibility never qualifies.
+        if (incompleteCamera || !DisplayPolicy.fresh(windowAt,now)
+                || (armed && windowUnknown)) return "窗口待确认";
         if (clearAt!=0) return DisplayPolicy.HOLD;
         if (!armed) return "";
         if (!(speed>=0) || !DisplayPolicy.fresh(speedAt,now)) return "车速待确认";
@@ -141,7 +153,7 @@ final class ParkingGuard {
                 ? String.format(Locale.ROOT,"%.1f km/h",speed) : "无有效数据";
         String state=visible?"在屏":windowUnknown || !DisplayPolicy.fresh(windowAt,now)?"未知":"未检测到";
         return "车速 "+kmh+"    全景模式 "+(DisplayPolicy.fresh(modeAt,now)?String.valueOf(mode):"未知")
-                +(mode21?"（等待模式 21 退出）":"")
+                +(mode21 && DisplayPolicy.fresh(modeAt,now)?"（仅诊断）":"")
                 +"\n原厂窗口 "+state+"    倒车结束保护 "+(!armed?"未启用":highAt==0?"等待 D 挡车速连续超过 11 km/h":"等待再次确认");
     }
 }

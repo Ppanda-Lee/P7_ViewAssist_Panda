@@ -3,6 +3,7 @@ package com.p7.addons;
 public final class ParkingChecks {
     static final String NAV="Window #0 Window{a u0 nav/.Map}\nisOnScreen=true\n";
     static final String AVM="Window #1 Window{b u0 com.xiaopeng.xmart.camera/.Avm}\nisOnScreen=";
+    static final String NARROW="Window #2 Window{c u0 com.xiaopeng.xmart.camera}\nisOnScreen=";
     static final String MODE="lastEvent: Property=AVM_DISPLAY_MODE int32Values: [";
     static String speed(String v,long stamp) {
         StringBuilder line=new StringBuilder("lastEvent: Property=IMU_SCULOCAT_CARSPEED ");
@@ -20,7 +21,6 @@ public final class ParkingChecks {
         if(gear>0) p.gearSample(gear,false,t-60);
         p.focusSample(false,focus,t-50);
         p.windows(windows,t-30);
-        p.visibility(false,false,t-25);
         p.vehicleFinish(t);
     }
     void drive(String speed) {poll(1,speed(speed,t),NAV,true);}
@@ -29,6 +29,28 @@ public final class ParkingChecks {
             if(p.reason(t,strict).isEmpty()!=allow)throw new AssertionError(label+" "+p.reason(t,strict));
     }
     void run() {
+        poll(4,MODE+"21]",null,true);
+        check(false,"startup without a window snapshot");
+        poll(4,MODE+"0]",NARROW+"\n"+NAV,true);
+        check(false,"truncated camera even outside mode 21");
+        poll(4,MODE+"21]",NARROW+"false\n"+NAV,true);
+        check(true,"hidden bare camera title and leftover mode 21");
+        if(p.narrow) throw new AssertionError("hidden window leaked into snapshot");
+        poll(4,MODE+"21]",NARROW+"\n"+NAV,true);
+        if(p.narrow || !"窗口待确认".equals(p.reason(t,true))) throw new AssertionError("unpaired window");
+        check(false,"truncated camera record must not inherit navigation visibility");
+        poll(4,null,NAV+NARROW+"true\n",true);
+        if(!p.narrow || !p.reason(t,true).equals(DisplayPolicy.NARROW)) throw new AssertionError("visible narrow view");
+        poll(4,null,null,true);check(false,"unknown cannot clear narrow");
+        poll(4,null,NARROW+"false\n"+NAV,true);check(false,"narrow exit settling");
+        poll(4,null,NAV,true);check(true,"confirmed exit");
+        poll(4,null,AVM+"true\n"+NARROW+"false\n"+NAV,true);
+        check(false,"360 still visible alongside hidden narrow");
+        poll(4,null,NAV,true);check(false,"factory exit settling even outside R");
+        poll(4,null,NAV,true);check(true,"confirmed 360 exit");
+        for(int i=0;i<7;i++)poll(4,null,null,true);
+        check(false,"old clear window cannot stay valid indefinitely");
+        poll(4,null,NAV,true);check(true,"fresh window recovery");
         poll(3,null,NAV,true);
         poll(1,speed("13",0),NAV,true);
         poll(1,speed("14",0),NAV,true);
@@ -56,10 +78,13 @@ public final class ParkingChecks {
         drive("12");check(false,"first clear");
         drive("12.1");check(true,"second clear");
         drive("0");check(true,"not a global limit");
-        poll(1,MODE+"21]",NAV,true);check(false,"narrow mode");
-        poll(1,null,NAV,true);check(false,"stale mode after disappearing window");
-        poll(1,MODE+"8]",NAV,true);check(false,"mode settling");
-        poll(1,MODE+"8]",NAV,true);check(true,"mode clear");
+        poll(1,MODE+"21]",NAV,true);check(true,"stale mode21 without camera window");
+        poll(1,MODE+"21]",null,true);check(true,"missing window data during normal driving");
+        poll(1,MODE+"8]",NAV,true);check(true,"mode changes without blocking");
+        poll(3,null,NAV,true);check(false,"R arms again");
+        poll(1,MODE+"21]",NAV,true);check(false,"armed reverse hold");
+        drive("12");check(false,"first high speed with mode21");
+        drive("12.1");check(true,"mode21 must not hold reverse lock");
         p.startLamps();
         p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=3",t);
         drive("14");check(false,"lamp R veto");

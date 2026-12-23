@@ -1,5 +1,6 @@
 package com.p7.addons;
 public final class PolicyChecks {
+    private static final String NAV="Window #0 Window{a u0 nav/.Map}\nisOnScreen=true\n";
     static void expect(boolean condition) { if (!condition) throw new AssertionError(); }
     private static void reversePriority() {
         DisplayPolicy p=new DisplayPolicy(0);
@@ -8,6 +9,7 @@ public final class PolicyChecks {
         String nav="mCurrentFocus=Window{a u0 nav.pkg/.Map}";
         String camera="mResumedActivity: ActivityRecord{b u0 com.xiaopeng.xmart.camera/.Avm t2}";
         p.vehicleStart(10);
+        p.windows(NAV,11);
         p.gearSample(1,false,60);
         p.focusSample(false,true,61);
         p.startLamps();
@@ -23,6 +25,7 @@ public final class PolicyChecks {
         p.gearSample(0,false,220);
         expect(p.reason(3200,false).equals(DisplayPolicy.R));
         p.vehicleStart(3201);
+        p.windows(NAV,3202);
         p.gearSample(1,false,3250);
         p.focusSample(false,true,3251);
         expect(p.reason(3600,true).equals(DisplayPolicy.HOLD));
@@ -61,13 +64,145 @@ public final class PolicyChecks {
         p.vehicleStart(5300);
         p.gearSample(1,false,5380);
         expect(p.reason(5381,true).equals("车速待确认"));
+        DisplayPolicy bounded = new DisplayPolicy(0);
+        bounded.vehicleStart(10);
+        bounded.windows(NAV,11);
+        bounded.gearSample(1,false,20);
+        bounded.focusSample(false,true,21);
+        bounded.startLamps();
+        bounded.turnStarted(100);
+        expect(bounded.reason(1099,true).equals(DisplayPolicy.WAIT));
+        expect(bounded.reason(1100,true).equals(DisplayPolicy.STALE));
+        bounded.turnStarted(1101);
+        expect(bounded.reason(1102,false).equals(DisplayPolicy.STALE));
+        bounded.gearSample(1,false,1150);
+        expect(bounded.reason(1151,true).equals(DisplayPolicy.STALE));
+        bounded.vehicleStart(1152);
+        bounded.gearSample(1,false,1155);
+        expect(bounded.reason(1156,true).isEmpty());
+        bounded.turnStarted(1160);
+        expect(bounded.reason(1161,true).equals(DisplayPolicy.WAIT));
+        bounded.gearSample(1,false,1170); // query started before this turn epoch
+        expect(bounded.reason(1171,true).equals(DisplayPolicy.WAIT));
+        bounded.vehicleStart(1180);
+        bounded.gearSample(1,false,1200);
+        expect(bounded.reason(1201,true).isEmpty());
+        bounded.turnStarted(1300);
+        expect(bounded.reason(1301,true).equals(DisplayPolicy.WAIT));
+        DisplayPolicy multi = new DisplayPolicy(0);
+        multi.vehicleStart(10);
+        multi.windows(NAV,11);
+        multi.gearSample(1,false,20);
+        multi.focusSample(false,true,21);
+        multi.startLamps();
+        multi.turnStarted(100);
+        multi.vehicleStart(150);
+        multi.turnStarted(160); // latest epoch must require a query started after 160
+        multi.gearSample(1,false,170);
+        expect(multi.reason(171,true).equals(DisplayPolicy.WAIT));
+        multi.vehicleStart(180);
+        multi.gearSample(1,false,190);
+        expect(multi.reason(191,true).isEmpty());
+        DisplayPolicy stale = new DisplayPolicy(0);
+        stale.vehicleStart(10);
+        stale.gearSample(1,false,20);
+        stale.focusSample(false,true,21);
+        stale.turnStarted(100);
+        expect(stale.reason(3101,true).equals(DisplayPolicy.STALE));
+        stale.focusSample(false,true,3200);
+        stale.windows(NAV,3201);
+        stale.startLamps();
+        stale.lampReply(event+"value= 4, status=AVAILABLE",3210);
+        expect(stale.reason(3211,true).isEmpty());
+        stale.startLamps();
+        stale.lampReply(event+"int32Values: [3]",3220);
+        expect(stale.reason(3221,false).equals(DisplayPolicy.R));
+        DisplayPolicy conflict = new DisplayPolicy(0);
+        conflict.vehicleStart(10);
+        conflict.windows(NAV,11);
+        conflict.gearSample(4,false,20);
+        conflict.focusSample(false,true,21);
+        conflict.startLamps();
+        conflict.lampReply(event+"value=1",30);
+        expect(conflict.effectiveGear(31)==1);
+        expect(conflict.vehicleReport(31).contains("挡位 D"));
+        expect(conflict.reason(31,true).isEmpty());
+        expect(!conflict.canCapture(31));
+        conflict.gearSample(4,false,32);
+        expect(!conflict.canCapture(33));
+        conflict.gearSample(4,true,34);
+        expect(conflict.canCapture(35));
+        expect(!DisplayPolicy.STOCK_GEAR.matcher(event+"value=30").find());
+        for(String line:new String[]{event+"value=30", event+"value=4 UNAVAILABLE",
+                event+"status=ERROR int32Values: [3]", "history: Property=VCU_CURRENT_GEARLEV value=1"})
+            expect(!DisplayPolicy.CURRENT_GEAR.matcher(line).find());
+        for(String field:new String[]{"value=0", "int32Values: [0]"}) {
+            expect(!DisplayPolicy.CURRENT_GEAR.matcher(event+field).find());
+            java.util.regex.Matcher stock=DisplayPolicy.STOCK_GEAR.matcher(event+field);
+            expect(stock.find() && "0".equals(stock.group(1)));
+        }
+        expect(!DisplayPolicy.STOCK_GEAR.matcher(event+"value=4 UNAVAILABLE").find());
+        for(String name:new String[]{"BCM_LTURNLAMP_ST","BCM_RTURNLAMP_ST","VCU_CURRENT_GEARLEV"}) {
+            for(String field:new String[]{"int32Values: [ 1 ]","value= 1, status=AVAILABLE"}) {
+                java.util.regex.Matcher m=DisplayPolicy.CURRENT_SIGNAL.matcher("lastEvent:Property="+name+" "+field);
+                expect(m.find() && m.group(1).equals(name) && m.group(2).equals("1"));
+            }
+            expect(!DisplayPolicy.CURRENT_SIGNAL.matcher("Property="+name+" value=1").find());
+        }
         System.out.println("PASS: late reverse, missing/conflicting gear, split 360, verified return");
     }
+    static void recovery() {
+        DisplayPolicy p=new DisplayPolicy(0);
+        p.resumeReverse(100);
+        p.vehicleStart(500);
+        p.startLamps();
+        p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=4",530);
+        p.focusSample(false,true,540);
+        p.windows(NAV,550);
+        p.vehicleFinish(560);
+        expect(p.reversePending() && !p.canCapture(561));
+        expect(p.vehicleDelay(500,562)==200);
+        p.vehicleStart(770);
+        p.vehicleReply("ok",780);
+        p.gearSample(4,false,790);
+        p.focusSample(false,true,800);
+        p.windows(NAV,810);
+        p.vehicleFinish(820);
+        expect(!p.reversePending() && p.canCapture(821));
+        expect(p.vehicleDelay(500,822)==500);
+        p.turnStarted(830); // current lamp gear already available
+        p.startLamps();
+        p.turnStarted(840);
+        expect(p.vehicleDelay(500,850)==250);
+        expect(p.vehicleDelay(500,1500)==500);
+        expect(p.vehicleDelay(500,31000)==200);
+        expect(p.lampDelay(300,31000)==200);
+        p.lamp(true,false,31100);
+        expect(p.lampDelay(300,31101)==250);
+        p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=4",31102);
+        expect(p.lampDelay(300,31103)==300);
+        expect(p.lampDelay(300,62000)==300);
+        for(int i=0;i<3;i++) {
+            p.lampPoll.start();p.lampPoll.reply(" ");p.lampPoll.finish();
+            expect(!p.reconnect(31200+i));
+            p.vehiclePoll.start();p.vehiclePoll.reply("");p.vehiclePoll.finish();
+        }
+        expect(p.reconnect(31500) && !p.reconnect(31501));
+        for(int i=0;i<3;i++) for(DisplayPolicy.Poll poll:new DisplayPolicy.Poll[]{p.vehiclePoll,p.lampPoll}) {
+            poll.start();poll.reply("");poll.finish();
+        }
+        expect(!p.reconnect(91000));
+        p.vehiclePoll.start();p.vehiclePoll.reply("good");p.vehiclePoll.finish();
+        expect(!p.reconnect(92000));
+        System.out.println("PASS: primary gear required, bounded retries, silent transport recovery");
+    }
     public static void main(String[] args) {
+        recovery();
         reversePriority();
         DisplayPolicy p = new DisplayPolicy(100);
         expect(p.reason(200,true).equals(DisplayPolicy.WAIT));
         p.gear=4; p.gearAt=p.focusAt=500;
+        p.windows(NAV,500);
         expect(p.reason(600,true).isEmpty());
         p.visibility(true,true,700);
         expect(p.reason(750,false).equals(DisplayPolicy.FACTORY));
@@ -87,12 +222,14 @@ public final class PolicyChecks {
         expect(p.reason(1600,true).equals(DisplayPolicy.R));
         p.lampGear=2;
         expect(p.reason(3600,true).equals(DisplayPolicy.STALE));
+        p.windows(NAV,3600);
         expect(p.reason(3600,false).isEmpty());
         expect(!DisplayPolicy.stalled(1499,0,0,700));
         expect(DisplayPolicy.stalled(1500,0,0,700));
         expect(DisplayPolicy.stalled(3000,0,2300,700));
         expect(!DisplayPolicy.stalled(3000,0,2999,700));
         DisplayPolicy r=new DisplayPolicy(0);
+        r.windows(NAV,10);
         r.gearSample(3,false,50);
         r.gearSample(1,false,100);
         r.visibility(true,false,180);

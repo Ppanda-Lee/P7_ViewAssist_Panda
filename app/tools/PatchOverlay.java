@@ -167,7 +167,17 @@ public final class PatchOverlay {
             "const/4 v0, 0x0\n    invoke-static {p1, v0}, "+S+"->access$8802("+S+"Z)Z\n    return-void\n    :p7_opened\n    "+call("","opened()V"));
         save();
 
+        // Reset only between commands under the client's connection lock.
+        load("AdbClient");
+        String exec=".method private execInternal(Ljava/lang/String;)Ljava/lang/String;\n    .registers ";
+        once(exec+"3",exec+"4");
+        before("invoke-direct {p0}, "+BASE+"AdbClient;->ensureConnection()V",
+                call("p1","reconnect(Ljava/lang/String;)Z")+"\n    move-result v1\n    if-eqz v1, :p7_connected\n    "+
+                "invoke-direct {p0}, "+BASE+"AdbClient;->closeQuietly()V\n    :p7_connected");
+        save();
         load("SignalGate");
+        before("invoke-static {v3, v4}, Ljava/lang/Thread;->sleep(J)V",
+                call("v3, v4","vehicleDelay(J)J")+"\n    move-result-wide v3");
         // Extend the two existing reads. Keep window headings so isOnScreen
         // cannot be attributed to the wrong package when navigation owns focus.
         String gearTail="AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV)";
@@ -175,9 +185,17 @@ public final class PatchOverlay {
         if (text.split(java.util.regex.Pattern.quote(gearTail),-1).length!=3 ||
                 text.split(java.util.regex.Pattern.quote(windows),-1).length!=4)
             throw new IllegalStateException("Unexpected SignalGate query count");
-        text=text.replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED)")
+        text=text.replace("lastEvent: ?Property=","lastEvent:[[:space:]]*Property=")
+                 .replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED)")
                  .replace(windows,"Window #[0-9]+ Window\\\\{|isOnScreen=");
-        enter(".method private parseNarrow(Ljava/lang/String;)V",call("p1","windows(Ljava/lang/String;)V"));
+        // Keep snapshot, synchronous refresh and overlay policy on the same
+        // visibility decision. The stock parser only checks a window title.
+        replaceBody(".method private parseNarrow(Ljava/lang/String;)V",String.join("\n    ",
+                ".registers 3",call("p1","windows(Ljava/lang/String;)Z"),"move-result v0",
+                "iput-boolean v0, p0, "+BASE+"SignalGate;->narrowAssistActive:Z",
+                "iput-boolean v0, p0, "+BASE+"SignalGate;->lastNarrowAssistActive:Z","return-void"));
+        before("sput-object v0, "+BASE+"SignalGate;->PATTERN_GEAR:Ljava/util/regex/Pattern;",
+                call("","gearPattern()Ljava/util/regex/Pattern;")+"\n    move-result-object v0");
         // Observe the existing main query, including the common exception exit.
         after(".line 269\n    const/4 v3, 0x1",call("","vehicleStart()V"));
         before(".line 270\n    if-eqz v4, :cond_19",call("v4","vehicleReply(Ljava/lang/String;)V"));
@@ -193,8 +211,6 @@ public final class PatchOverlay {
         after("iput v5, v0, "+BASE+"SignalGate;->gearLevel:I",call("v5","gear(I)V"));
         after("iput-boolean v9, v0, "+BASE+"SignalGate;->factoryCameraForeground:Z",
                 call("v9, v13","factory(ZZ)V"));
-        after(":goto_2d\n    iput-boolean v1, p0, "+BASE+"SignalGate;->narrowAssistActive:Z",
-                call("v1","narrow(Z)V"));
         save();
 
         load("SideWarning");
@@ -242,6 +258,10 @@ public final class PatchOverlay {
         save();
 
         load("SignalMonitor");
+        before("sput-object v0, "+BASE+"SignalMonitor;->PATTERN:Ljava/util/regex/Pattern;",
+                call("","signalPattern()Ljava/util/regex/Pattern;")+"\n    move-result-object v0");
+        text=text.replace("lastEvent: Property=BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV",
+                "lastEvent:[[:space:]]*Property=(BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV)");
         String poll="invoke-virtual {v0, v9}, "+BASE+"AdbClient;->exec(Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object v0";
         once(poll,call("","pollStart()V")+"\n    "+poll+"\n    "+call("v0","pollDone(Ljava/lang/String;)V"));
         before("iget-wide v8, v1, "+BASE+"SignalMonitor;->periodMs:J",call("","pollFinish()V"));
@@ -255,7 +275,7 @@ public final class PatchOverlay {
         once("const-wide/16 v9, 0x3e8\n\n    cmp-long v0, v7, v9\n\n    if-ltz v0, :cond_243",
                 call("v7, v8","confirmOff(J)Z")+"\n    move-result v0\n    if-eqz v0, :cond_243");
         after("iget-wide v8, v1, "+BASE+"SignalMonitor;->periodMs:J",
-                call("v8, v9","interval(J)J")+"\n    move-result-wide v8");
+                call("v8, v9","lampDelay(J)J")+"\n    move-result-wide v8");
         after("move/from16 v14, v16",call("v14","left(Z)V"));
         after("move/from16 v15, v16",call("v15","right(Z)V"));
         // pollDone decodes the current gear before any lamp callback.

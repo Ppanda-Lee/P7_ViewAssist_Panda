@@ -51,6 +51,19 @@ public final class OverlayGuard {
         DisplayPolicy p=signals;
         if (p!=null) p.vehicleFinish(now());
     }
+    public static long vehicleDelay(long normal) {
+        DisplayPolicy p=signals;
+        return p==null?normal:p.vehicleDelay(normal,now());
+    }
+    public static long lampDelay(long normal) {
+        DisplayPolicy p=signals;
+        return p==null?normal:p.lampDelay(interval(normal),now());
+    }
+    public static boolean reconnect(String command) {
+        DisplayPolicy p=signals;
+        return p!=null && command!=null && command.startsWith("dumpsys car_service | grep -E 'lastEvent:")
+                && p.reconnect(now());
+    }
     public static boolean confirmOff(long elapsed) {
         DisplayPolicy p=signals;
         return p==null ? elapsed>=1200 : p.confirmOff(elapsed);
@@ -246,17 +259,15 @@ public final class OverlayGuard {
         DisplayPolicy p=signals;
         return !strict || p==null || DisplayPolicy.fresh("LEFT".equals(side)?p.leftAt:p.rightAt, now());
     }
-    public static void windows(String dump) {
+    public static java.util.regex.Pattern gearPattern() { return DisplayPolicy.STOCK_GEAR; }
+    public static java.util.regex.Pattern signalPattern() { return DisplayPolicy.CURRENT_SIGNAL; }
+    public static boolean windows(String dump) {
         DisplayPolicy p=signals;
-        if (p!=null) p.windows(dump,now());
-    }
-    public static void narrow(boolean on) {
-        DisplayPolicy p=signals;
-        if (p != null) {
-            long t=now();
-            p.visibility(false,on,t);
-            narrowAt=t;
-        }
+        if (p==null) return false;
+        long t=now();
+        boolean narrow=p.windows(dump,t);
+        narrowAt=t;
+        return narrow;
     }
 
     public static void input(SurfaceTexture texture) {
@@ -368,7 +379,7 @@ public final class OverlayGuard {
 
     static boolean canCapture() {
         DisplayPolicy p=signals;
-        return p!=null && p.gear==4 && p.reason(now(),true).isEmpty();
+        return p!=null && p.canCapture(now());
     }
 
     static String age(long at) { return at==0 ? "—" : Math.max(0, now()-at)+" ms"; }
