@@ -14,7 +14,9 @@ if (!(Test-Path -LiteralPath $Platform)) { throw 'Missing Android 35 android.jar
 $env:JAVA_HOME=$Jdk
 $bin=Join-Path $Jdk 'bin'
 $version=(Get-Content app/version.txt -Raw).Trim()
-if ($version -notmatch '^Ce[0-9]+(\.[0-9]+){1,3}$') {throw 'Unexpected app/version.txt'}
+if ($version -notmatch '^P(\d+)\.(\d+)\.(\d+)$') {throw 'Unexpected app/version.txt (expected P主.次.修)'}
+if ([int]$Matches[2] -gt 99 -or [int]$Matches[3] -gt 99) {throw 'Minor/patch must be 00..99'}
+$versionCode=[int]$Matches[1]*10000+[int]$Matches[2]*100+[int]$Matches[3]
 $work=Join-Path $PSScriptRoot ('out\build-'+[guid]::NewGuid().ToString('N'))
 $classes="$work\classes"
 New-Item -ItemType Directory -Path $classes,"$work\dex","$work\stage" | Out-Null
@@ -26,6 +28,7 @@ package com.p7.addons;
 
 public final class ReleaseInfo {
     public static final String VERSION = "$version";
+    public static final int VERSION_CODE = $versionCode;
 }
 "@
 Set-Content -Encoding ASCII "$work\ReleaseInfo.java" $info

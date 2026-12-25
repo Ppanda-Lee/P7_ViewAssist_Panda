@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**P2.2.0 更新**　软件版本改名为 `P2.2.0`，`versionCode=20200`、`versionName=P2.2.0`。「系统 → 软件更新」新增检查更新与版本说明、镜像/直连下载、SHA-256 与 p7va 签名校验，最后由系统安装器确认。默认镜像 `gh-proxy.org`，失败回退 GitHub 直连；左侧 x=-150 等原有功能不变。尚未实车验证。[版本说明、校验规则与模拟预览](docs/P2.2.0/README.md)
+
 **Ce2.1.9 更新**　左侧“后视镜视野”横向取景 x 从 -173 微调到 -150，保持 span420、17°竖向校正、白天增强及右侧画面不变；减少右侧自身车身并消除左侧边界 clamp。尚未实车验证。版本说明与效果对照见 [docs/Ce2.1.9](docs/Ce2.1.9/README.md)。
 
 **Ce2.1.6 同版修订**　左侧鱼眼预设微调，箭头和关闭按钮随镜像换边。已安装首包的车友请重新下载并覆盖安装。新版 APK 的 SHA-256 以 `83fe00b3d461` 开头。[停车检查](docs/Ce2.1.6/停车检查.md)
