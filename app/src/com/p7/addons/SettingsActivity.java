@@ -3,11 +3,11 @@ package com.p7.addons;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.app.ProgressDialog;
 import android.graphics.Bitmap;
 import android.widget.ImageView;
 import android.content.ClipData;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -39,6 +39,7 @@ import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -112,7 +113,21 @@ public final class SettingsActivity extends Activity {
     private boolean pictureExpanded;
     private boolean healthExpanded, diagnosticsExpanded;
     private boolean updateBusy;
-    private ProgressDialog updateProgressDialog;
+    private static final int UPDATE_IDLE = 0, UPDATE_CHECKING = 1, UPDATE_UP_TO_DATE = 2,
+            UPDATE_AVAILABLE = 3, UPDATE_DOWNLOADING = 4, UPDATE_VERIFYING = 5,
+            UPDATE_READY = 6, UPDATE_ERROR = 7;
+    private int updateState = UPDATE_IDLE;
+    private AppUpdater.Release updateLatest;
+    private AppUpdater.Download updateDownload;
+    private String updateError = "";
+    private boolean updateErrorIsDownload;
+    private long updateProgressDone, updateProgressTotal, updateSpeed;
+    private long updateProgressMarkBytes, updateProgressMarkTime;
+    private TextView updateHeadline, updateSub, updateStatus, updateNotesTitle, updateNotes;
+    private TextView updateProgressText, updateSourceHint;
+    private ProgressBar updateProgressBar;
+    private Button updateAction, updateInstall, updateDelete, updateMirrorButton, updateDirectButton;
+    private LinearLayout updateProgressBox, updateReadyRow, updateSourceRow;
     private final TextView[] viewSummary=new TextView[2], viewAction=new TextView[2];
     private View permissionCard, lockRow;
     private Button grantAction;
@@ -247,10 +262,6 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopPoller();
-        if (updateProgressDialog != null) {
-            try { updateProgressDialog.dismiss(); } catch (RuntimeException ignored) {}
-            updateProgressDialog = null;
-        }
         super.onDestroy();
     }
 
@@ -297,7 +308,7 @@ public final class SettingsActivity extends Activity {
                 && !activeProfile.copying && activeProfile.renderedNight!=nightNow) {
             activeProfile.render();
         }
-        if (nightNow == nightMode || captureDialog != null || profileDialog != null
+        if (nightNow == nightMode || updateBusy || captureDialog != null || profileDialog != null
                 || windowEditor != null && (windowEditor.draft.modified || live != null)) {
             return false;
         }
@@ -719,6 +730,11 @@ public final class SettingsActivity extends Activity {
         grantAction=null;
         grantTitle=grantHint=linkHint=lockHint=advancedState=null;
         expandPicture=null;
+        updateHeadline=updateSub=updateStatus=updateNotesTitle=updateNotes=null;
+        updateProgressText=updateSourceHint=null;
+        updateProgressBar=null;
+        updateAction=updateInstall=updateDelete=updateMirrorButton=updateDirectButton=null;
+        updateProgressBox=updateReadyRow=updateSourceRow=null;
         java.util.Arrays.fill(viewSummary,null);
         java.util.Arrays.fill(viewAction,null);
         swHazard = null;
@@ -2558,30 +2574,7 @@ public final class SettingsActivity extends Activity {
         content.addView(sysCard);
 
         addSection(content, "软件更新");
-        LinearLayout updateCard = makeCard();
-        addButtonRow(updateCard, "检查更新",
-                "当前 " + ReleaseInfo.VERSION + " · 获取最新版本与更新说明",
-                "检查更新 ›", new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        checkForUpdates();
-                    }
-                });
-        addDescriptionRow(updateCard,
-                "下载后校验 SHA-256 和 p7va 签名，再由系统安装器确认覆盖安装。请停车时操作。");
-        content.addView(updateCard);
-        Switch updateMirror = makeSwitch();
-        updateMirror.setChecked(prefs.getBoolean(AppUpdater.KEY_MIRROR, true));
-        updateMirror.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                if (suppress) return;
-                prefs.edit().putBoolean(AppUpdater.KEY_MIRROR, isChecked).apply();
-                appendLog("更新下载方式：" + (isChecked ? "镜像优先（失败回退 GitHub 直连）" : "GitHub 直连"));
-            }
-        });
-        addFullWidthTile(content, makeSwitchTile("镜像下载",
-                "默认开启 gh-proxy.org 镜像；关闭后只走 GitHub 直连", updateMirror));
+        buildUpdateCenter(content);
 
         addSection(content, "诊断与调试");
         LinearLayout diagContent = vertical();
@@ -3153,154 +3146,380 @@ public final class SettingsActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // 软件更新：GitHub Releases / gh-proxy.org 镜像
+    // 软件更新：内嵌更新中心（参考 XPHelper 的状态式交互）
     // ------------------------------------------------------------------
 
-    private void checkForUpdates() {
-        if (updateBusy) {
-            Toast.makeText(this, "正在处理更新，请稍候", Toast.LENGTH_SHORT).show();
-            return;
+    private void buildUpdateCenter(LinearLayout content) {
+        LinearLayout card = makeCard();
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(12), 0, dp(10));
+        LinearLayout texts = vertical();
+        updateHeadline = settingText("检查更新", layout.titleSize, cText, true);
+        updateSub = settingText("", layout.bodySize, cSub, false);
+        updateSub.setPadding(0, dp(3), 0, 0);
+        texts.addView(updateHeadline);
+        texts.addView(updateSub);
+        head.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        updateAction = makeButton("检查更新", true);
+        updateAction.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        updateAction.setMinHeight(dp(44));
+        updateAction.setOnClickListener(v -> onUpdateAction());
+        head.addView(updateAction, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
+        card.addView(head);
+        addCardDivider(card);
+
+        updateStatus = settingText("", layout.bodySize, cSub, false);
+        updateStatus.setLineSpacing(0f, 1.15f);
+        updateStatus.setPadding(0, dp(12), 0, dp(4));
+        card.addView(updateStatus);
+
+        updateProgressBox = vertical();
+        updateProgressBox.setPadding(0, dp(10), 0, dp(4));
+        updateProgressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setProgressTintList(ColorStateList.valueOf(cAccent));
+        updateProgressBar.setIndeterminateTintList(ColorStateList.valueOf(cAccent));
+        updateProgressBox.addView(updateProgressBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        updateProgressText = settingText("", layout.detailSize, cSub, false);
+        updateProgressText.setPadding(0, dp(6), 0, 0);
+        updateProgressBox.addView(updateProgressText);
+        card.addView(updateProgressBox);
+
+        updateReadyRow = new LinearLayout(this);
+        updateReadyRow.setOrientation(LinearLayout.HORIZONTAL);
+        updateReadyRow.setPadding(0, dp(12), 0, dp(4));
+        updateInstall = makeButton("安装更新", true);
+        updateInstall.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        updateInstall.setOnClickListener(v -> requestUpdateInstall());
+        updateDelete = makeButton("删除安装包", false);
+        updateDelete.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        updateDelete.setOnClickListener(v -> deleteReadyUpdate());
+        LinearLayout.LayoutParams installLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        installLp.rightMargin = dp(6);
+        updateReadyRow.addView(updateInstall, installLp);
+        LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        deleteLp.leftMargin = dp(6);
+        updateReadyRow.addView(updateDelete, deleteLp);
+        card.addView(updateReadyRow);
+
+        updateNotesTitle = settingText("", layout.bodySize, cText, true);
+        updateNotesTitle.setPadding(0, dp(14), 0, dp(2));
+        card.addView(updateNotesTitle);
+        updateNotes = settingText("", layout.bodySize, cText, false);
+        updateNotes.setLineSpacing(0f, 1.22f);
+        updateNotes.setTextIsSelectable(true);
+        updateNotes.setPadding(0, 0, 0, dp(12));
+        card.addView(updateNotes);
+
+        addCardDivider(card);
+        TextView modeTitle = settingText("下载方式", layout.bodySize, cText, true);
+        modeTitle.setPadding(0, dp(12), 0, 0);
+        card.addView(modeTitle);
+        updateSourceRow = new LinearLayout(this);
+        updateSourceRow.setOrientation(LinearLayout.HORIZONTAL);
+        updateSourceRow.setPadding(0, dp(10), 0, 0);
+        updateMirrorButton = makeButton("镜像下载", false);
+        updateMirrorButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        updateMirrorButton.setOnClickListener(v -> setUpdateSource(true));
+        updateDirectButton = makeButton("GitHub 直连", false);
+        updateDirectButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        updateDirectButton.setOnClickListener(v -> setUpdateSource(false));
+        LinearLayout.LayoutParams mirrorLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        mirrorLp.rightMargin = dp(6);
+        updateSourceRow.addView(updateMirrorButton, mirrorLp);
+        LinearLayout.LayoutParams directLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        directLp.leftMargin = dp(6);
+        updateSourceRow.addView(updateDirectButton, directLp);
+        card.addView(updateSourceRow);
+        updateSourceHint = settingText("", layout.detailSize, cSub, false);
+        updateSourceHint.setPadding(0, dp(8), 0, dp(10));
+        card.addView(updateSourceHint);
+
+        content.addView(card);
+        renderUpdatePanel();
+    }
+
+    private void setUpdateSource(boolean mirror) {
+        if (updateBusy) return;
+        prefs.edit().putBoolean(AppUpdater.KEY_MIRROR, mirror).apply();
+        appendLog("更新下载方式：" + (mirror ? "gh-proxy.org 镜像（失败回退 GitHub 直连）" : "GitHub 直连"));
+        renderUpdatePanel();
+    }
+
+    private void onUpdateAction() {
+        if (updateBusy) return;
+        if (updateState == UPDATE_AVAILABLE
+                || (updateState == UPDATE_ERROR && updateErrorIsDownload)) {
+            if (updateLatest != null) downloadUpdate(updateLatest);
+        } else {
+            checkForUpdates();
         }
+    }
+
+    private void checkForUpdates() {
+        if (updateBusy) return;
         updateBusy = true;
+        updateState = UPDATE_CHECKING;
+        updateError = "";
+        updateErrorIsDownload = false;
+        renderUpdatePanel();
         final boolean preferMirror = prefs.getBoolean(AppUpdater.KEY_MIRROR, true);
-        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 final AppUpdater.Release release = AppUpdater.latest(preferMirror);
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    showUpdateAvailable(release);
+                    if (isDestroyed()) return;
+                    updateLatest = release;
+                    boolean available = release.versionCode
+                            > AppUpdater.versionCode(ReleaseInfo.VERSION);
+                    if (!available) {
+                        updateState = UPDATE_UP_TO_DATE;
+                        updateDownload = null;
+                    } else if (updateDownload != null && updateDownload.file.isFile()
+                            && updateDownload.file.getName().equals(release.apkName)) {
+                        updateState = UPDATE_READY;
+                    } else {
+                        updateDownload = null;
+                        updateState = UPDATE_AVAILABLE;
+                    }
+                    renderUpdatePanel();
                 });
             } catch (final Exception e) {
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    showUpdateError("检查更新失败", e);
+                    if (isDestroyed()) return;
+                    updateState = UPDATE_ERROR;
+                    updateErrorIsDownload = false;
+                    updateError = "检查更新失败：" + updateErrorDetail(e);
+                    renderUpdatePanel();
                 });
             }
         }, "P7UpdateCheck").start();
     }
 
-    private void showUpdateAvailable(final AppUpdater.Release release) {
-        int currentCode = AppUpdater.versionCode(ReleaseInfo.VERSION);
-        boolean available = release.versionCode > currentCode;
-        StringBuilder msg = new StringBuilder();
-        msg.append("当前版本：").append(ReleaseInfo.VERSION)
-                .append("（versionCode ").append(currentCode).append("）\n");
-        msg.append("最新版本：").append(release.tag)
-                .append("（versionCode ").append(release.versionCode).append("）")
-                .append(release.prerelease ? " · 测试版" : "").append('\n');
-        msg.append("下载方式：").append(prefs.getBoolean(AppUpdater.KEY_MIRROR, true)
-                ? "gh-proxy.org 镜像优先（失败回退 GitHub 直连）" : "GitHub 直连").append("\n\n");
-        if (!available) msg.append("当前已经是最新版本，无需更新。\n\n");
-        msg.append("更新说明：\n");
-        String notes = AppUpdater.readableNotes(release.notes);
-        msg.append(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
-
-        ScrollView scroll = new ScrollView(this);
-        TextView body = settingText(msg.toString(), layout.bodySize, cText, false);
-        body.setLineSpacing(0f, 1.22f);
-        int pad = dp(22);
-        body.setPadding(pad, dp(8), pad, 0);
-        scroll.addView(body);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(available ? "发现新版本 " + release.tag : "已是最新版本 " + ReleaseInfo.VERSION)
-                .setView(scroll)
-                .setNegativeButton("关闭", null);
-        if (available) {
-            builder.setPositiveButton("下载并更新", (dialog, which) -> downloadUpdate(release));
-        }
-        builder.show();
-    }
-
     private void downloadUpdate(final AppUpdater.Release release) {
-        if (updateBusy) return;
+        if (updateBusy || release == null) return;
         updateBusy = true;
+        updateState = UPDATE_DOWNLOADING;
+        updateError = "";
+        updateErrorIsDownload = false;
+        updateProgressDone = 0;
+        updateProgressTotal = release.apkSize;
+        updateSpeed = 0;
+        updateProgressMarkBytes = 0;
+        updateProgressMarkTime = SystemClock.elapsedRealtime();
+        renderUpdatePanel();
         final boolean preferMirror = prefs.getBoolean(AppUpdater.KEY_MIRROR, true);
         final Context appContext = getApplicationContext();
-        final ProgressDialog progress = new ProgressDialog(this);
-        progress.setTitle("正在下载 " + release.tag);
-        progress.setMessage(preferMirror ? "正在连接网关镜像…" : "正在连接 GitHub…");
-        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-        progress.setIndeterminate(true);
-        progress.setMax(100);
-        progress.setCancelable(false);
-        updateProgressDialog = progress;
-        progress.show();
         new Thread(() -> {
             try {
                 AppUpdater.Progress callback = (done, total) -> runOnUiThread(() -> {
-                    if (updateProgressDialog != progress || !progress.isShowing()) return;
-                    if (total > 0) {
-                        progress.setIndeterminate(false);
-                        int percent = (int) Math.min(100, done * 100 / total);
-                        progress.setProgress(percent);
-                        progress.setMessage(String.format(Locale.ROOT,
-                                "%d%%  ·  %.0f / %.0f KB", percent, done / 1024.0, total / 1024.0));
-                    } else {
-                        progress.setMessage("已下载 " + (done / 1024) + " KB");
+                    if (updateState != UPDATE_DOWNLOADING) return;
+                    long now = SystemClock.elapsedRealtime();
+                    long elapsed = now - updateProgressMarkTime;
+                    if (elapsed >= 500) {
+                        updateSpeed = Math.max(0, done - updateProgressMarkBytes) * 1000 / elapsed;
+                        updateProgressMarkBytes = done;
+                        updateProgressMarkTime = now;
                     }
+                    updateProgressDone = done;
+                    if (total > 0) updateProgressTotal = total;
+                    renderUpdatePanel();
                 });
                 AppUpdater.Download download = AppUpdater.download(release, preferMirror,
                         UpdateFileProvider.directory(appContext), callback);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    updateState = UPDATE_VERIFYING;
+                    renderUpdatePanel();
+                });
                 AppUpdater.verifyInstalledPackage(appContext, download.file, release);
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    closeUpdateProgress(progress);
-                    if (isFinishing() || isDestroyed()) return;
-                    showUpdateReady(download, release);
+                    if (isDestroyed()) return;
+                    updateDownload = download;
+                    updateState = UPDATE_READY;
+                    renderUpdatePanel();
+                    appendLog("更新包已下载并通过校验：" + release.tag);
                 });
             } catch (final Exception e) {
                 runOnUiThread(() -> {
                     updateBusy = false;
-                    closeUpdateProgress(progress);
-                    if (isFinishing() || isDestroyed()) return;
-                    showUpdateError("下载或校验失败", e);
+                    if (isDestroyed()) return;
+                    updateState = UPDATE_ERROR;
+                    updateErrorIsDownload = true;
+                    updateError = "下载或校验失败：" + updateErrorDetail(e);
+                    renderUpdatePanel();
                 });
             }
         }, "P7UpdateDownload").start();
     }
 
-    private void closeUpdateProgress(ProgressDialog progress) {
-        if (updateProgressDialog == progress) updateProgressDialog = null;
-        try {
-            if (progress.isShowing()) progress.dismiss();
-        } catch (RuntimeException ignored) {}
+    private static String updateErrorDetail(Exception error) {
+        String detail = error.getMessage();
+        return detail == null || detail.trim().isEmpty() ? error.toString() : detail;
     }
 
-    private void showUpdateReady(AppUpdater.Download download, AppUpdater.Release release) {
-        String source = download.usedMirror ? "gh-proxy.org 镜像" : "GitHub 直连";
-        String verified = "下载来源：" + source
-                + "\nSHA-256 与 p7va 签名证书校验通过。\nversionCode " + release.versionCode;
+    private static String updateKb(long bytes) {
+        return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0);
+    }
+
+    private void renderUpdatePanel() {
+        if (updateHeadline == null) return;
+        int currentCode = AppUpdater.versionCode(ReleaseInfo.VERSION);
+        boolean mirror = prefs.getBoolean(AppUpdater.KEY_MIRROR, true);
+        boolean hasRelease = updateLatest != null;
+        updateHeadline.setText("检查更新");
+        updateSub.setText("当前 " + ReleaseInfo.VERSION + "  ·  versionCode " + currentCode);
+        updateStatus.setTextColor(cSub);
+        updateStatus.setText("尚未检查。点击「检查更新」获取最新版本与发布说明。");
+        updateProgressBox.setVisibility(View.GONE);
+        updateProgressBar.setIndeterminate(false);
+        updateProgressBar.setProgress(0);
+        updateReadyRow.setVisibility(View.GONE);
+        updateNotesTitle.setVisibility(View.GONE);
+        updateNotes.setVisibility(View.GONE);
+        updateAction.setText("检查更新");
+        updateAction.setEnabled(!updateBusy);
+
+        if (updateState == UPDATE_CHECKING) {
+            updateHeadline.setText("正在检查更新");
+            updateAction.setText("检查中…");
+            updateAction.setEnabled(false);
+            updateStatus.setText("正在通过 " + (mirror ? "gh-proxy.org 镜像优先" : "GitHub 直连")
+                    + " 读取 GitHub Releases…");
+            updateProgressBox.setVisibility(View.VISIBLE);
+            updateProgressBar.setIndeterminate(true);
+            updateProgressText.setText("请稍候，不弹窗、不影响已有设置");
+        } else if (updateState == UPDATE_UP_TO_DATE && hasRelease) {
+            updateHeadline.setText("已是最新版本");
+            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  ·  versionCode " + currentCode
+                    + "  ·  最新 " + updateLatest.tag);
+            updateStatus.setText("已检查：GitHub Releases 的最新版本是 " + updateLatest.tag
+                    + "（versionCode " + updateLatest.versionCode + "）"
+                    + (updateLatest.prerelease ? "，测试版" : ""));
+            updateAction.setText("重新检查");
+            updateNotesTitle.setText("版本说明 · " + updateLatest.tag);
+            String notes = AppUpdater.readableNotes(updateLatest.notes);
+            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
+            updateNotesTitle.setVisibility(View.VISIBLE);
+            updateNotes.setVisibility(View.VISIBLE);
+        } else if (updateState == UPDATE_AVAILABLE && hasRelease) {
+            updateHeadline.setText("发现新版本 " + updateLatest.tag);
+            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
+                    + "  ·  versionCode " + updateLatest.versionCode);
+            updateStatus.setText("可下载 " + updateLatest.apkName + "  ·  "
+                    + updateKb(updateLatest.apkSize) + (updateLatest.prerelease ? "  ·  测试版" : ""));
+            updateAction.setText("下载更新");
+            updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
+            String notes = AppUpdater.readableNotes(updateLatest.notes);
+            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
+            updateNotesTitle.setVisibility(View.VISIBLE);
+            updateNotes.setVisibility(View.VISIBLE);
+        } else if (updateState == UPDATE_DOWNLOADING && hasRelease) {
+            updateHeadline.setText("正在下载 " + updateLatest.tag);
+            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
+                    + "  ·  versionCode " + updateLatest.versionCode);
+            updateStatus.setText("下载方式：" + (mirror
+                    ? "gh-proxy.org 镜像优先（失败自动回退 GitHub 直连）" : "GitHub 直连"));
+            updateAction.setText("下载中…");
+            updateAction.setEnabled(false);
+            updateProgressBox.setVisibility(View.VISIBLE);
+            updateProgressBar.setIndeterminate(false);
+            long total = Math.max(1, updateProgressTotal);
+            int percent = (int) Math.max(0, Math.min(100, updateProgressDone * 100 / total));
+            updateProgressBar.setProgress(percent);
+            updateProgressText.setText(percent + "%  ·  " + updateKb(updateProgressDone)
+                    + " / " + updateKb(total) + "  ·  " + updateKb(updateSpeed) + "/s");
+        } else if (updateState == UPDATE_VERIFYING) {
+            updateHeadline.setText("正在校验更新包");
+            if (hasRelease) updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 "
+                    + updateLatest.tag + "  ·  versionCode " + updateLatest.versionCode);
+            updateAction.setText("校验中…");
+            updateAction.setEnabled(false);
+            updateStatus.setText("下载完成，正在校验 SHA-256 与 p7va 签名证书，并核对包名和 versionCode…");
+            updateProgressBox.setVisibility(View.VISIBLE);
+            updateProgressBar.setIndeterminate(true);
+            updateProgressText.setText("校验通过后才会显示安装按钮");
+        } else if (updateState == UPDATE_READY && hasRelease && updateDownload != null) {
+            updateHeadline.setText("更新包已就绪");
+            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
+                    + "  ·  versionCode " + updateLatest.versionCode);
+            updateStatus.setTextColor(green());
+            updateStatus.setText("SHA-256 通过  ·  p7va 签名通过\n下载来源："
+                    + (updateDownload.usedMirror ? "gh-proxy.org 镜像" : "GitHub 直连")
+                    + "  ·  大小 " + updateKb(updateDownload.file.length()));
+            updateAction.setText("重新检查");
+            updateReadyRow.setVisibility(View.VISIBLE);
+            updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
+            String notes = AppUpdater.readableNotes(updateLatest.notes);
+            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
+            updateNotesTitle.setVisibility(View.VISIBLE);
+            updateNotes.setVisibility(View.VISIBLE);
+        } else if (updateState == UPDATE_ERROR) {
+            updateHeadline.setText("更新未完成");
+            updateStatus.setTextColor(cDanger);
+            updateStatus.setText(updateError + "\n请确认网络连接后重试；不会安装未通过校验的文件。");
+            updateAction.setText(updateErrorIsDownload ? "重试下载" : "重试检查");
+            updateAction.setEnabled(true);
+            updateProgressBox.setVisibility(View.GONE);
+            if (hasRelease && updateLatest.versionCode > currentCode) {
+                updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
+                String notes = AppUpdater.readableNotes(updateLatest.notes);
+                updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
+                updateNotesTitle.setVisibility(View.VISIBLE);
+                updateNotes.setVisibility(View.VISIBLE);
+            }
+        }
+
+        updateMirrorButton.setEnabled(!updateBusy);
+        updateDirectButton.setEnabled(!updateBusy);
+        updateMirrorButton.setBackground(rounded(mirror ? cAccent : cSurfaceAlt, 0, 14f));
+        updateDirectButton.setBackground(rounded(mirror ? cSurfaceAlt : cAccent, 0, 14f));
+        updateMirrorButton.setTextColor(mirror ? cOnAccent : cButtonText);
+        updateDirectButton.setTextColor(mirror ? cButtonText : cOnAccent);
+        updateMirrorButton.setText(mirror ? "镜像下载 · 当前" : "镜像下载");
+        updateDirectButton.setText(mirror ? "GitHub 直连" : "GitHub 直连 · 当前");
+        updateSourceHint.setText(mirror
+                ? "默认：gh-proxy.org 镜像优先，失败自动回退 GitHub 直连。"
+                : "直连：只使用 GitHub Releases 下载，不使用镜像。");
+    }
+
+    private void requestUpdateInstall() {
+        if (updateDownload == null || !updateDownload.file.isFile()) return;
         if (!getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(this)
                     .setTitle("允许安装更新")
-                    .setMessage(verified + "\n\n还需要允许“P7全视影像”安装未知应用。授权后返回本页，再点一次“检查更新”即可安装（已下载文件会复用）。")
+                    .setMessage("更新包已通过校验。还需要允许“P7全视影像”安装未知应用。\n\n请到系统设置授权后返回本页，再点「安装更新」。")
                     .setPositiveButton("去授权", (dialog, which) -> openUnknownSourcesSettings())
                     .setNegativeButton("稍后", null)
                     .show();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("更新包校验通过")
-                .setMessage(verified + "\n\n点击“安装更新”后由系统安装器确认覆盖安装。请停车时操作。")
-                .setPositiveButton("安装更新", (dialog, which) -> launchUpdateInstaller(download.file))
-                .setNegativeButton("稍后", null)
-                .show();
+        launchUpdateInstaller(updateDownload.file);
     }
 
-    private void showUpdateError(String title, Exception error) {
-        String detail = error.getMessage();
-        if (detail == null || detail.trim().isEmpty()) detail = error.toString();
-        boolean mirror = prefs.getBoolean(AppUpdater.KEY_MIRROR, true);
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(detail + "\n\n当前下载方式："
-                        + (mirror ? "镜像优先（失败会回退 GitHub 直连）" : "GitHub 直连")
-                        + "\n请确认车机网络可用后重试。")
-                .setPositiveButton("知道了", null)
-                .show();
+    private void deleteReadyUpdate() {
+        if (updateDownload == null) return;
+        AppUpdater.deleteQuietly(updateDownload.file);
+        appendLog("已删除更新包：" + updateDownload.file.getName());
+        updateDownload = null;
+        if (updateLatest != null
+                && updateLatest.versionCode > AppUpdater.versionCode(ReleaseInfo.VERSION)) {
+            updateState = UPDATE_AVAILABLE;
+        } else {
+            updateState = UPDATE_IDLE;
+        }
+        updateBusy = false;
+        renderUpdatePanel();
     }
 
     private void openUnknownSourcesSettings() {
@@ -3333,7 +3552,9 @@ public final class SettingsActivity extends Activity {
                 startActivity(intent);
                 appendLog("已打开系统安装器：" + file.getName());
             } catch (RuntimeException second) {
-                showUpdateError("无法打开系统安装器", second);
+                new AlertDialog.Builder(this).setTitle("无法打开系统安装器")
+                        .setMessage(updateErrorDetail(second))
+                        .setPositiveButton("知道了", null).show();
             }
         }
     }

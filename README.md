@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**P2.2.1 更新**　「系统 → 软件更新」改为页内状态式更新中心：更新说明、下载进度条/大小/速度、校验结果、安装/删除、失败重试都在页内完成；下载方式为「镜像下载 / GitHub 直连」双选项，默认镜像 `gh-proxy.org`、失败回退直连。版本 `P2.2.1`，`versionCode=20201`。[状态与布局模拟预览](docs/P2.2.1/README.md)
+
 **P2.2.0 更新**　软件版本改名为 `P2.2.0`，`versionCode=20200`、`versionName=P2.2.0`。「系统 → 软件更新」新增检查更新与版本说明、镜像/直连下载、SHA-256 与 p7va 签名校验，最后由系统安装器确认。默认镜像 `gh-proxy.org`，失败回退 GitHub 直连；左侧 x=-150 等原有功能不变。尚未实车验证。[版本说明、校验规则与模拟预览](docs/P2.2.0/README.md)
 
 **Ce2.1.9 更新**　左侧“后视镜视野”横向取景 x 从 -173 微调到 -150，保持 span420、17°竖向校正、白天增强及右侧画面不变；减少右侧自身车身并消除左侧边界 clamp。尚未实车验证。版本说明与效果对照见 [docs/Ce2.1.9](docs/Ce2.1.9/README.md)。
