@@ -47,6 +47,12 @@ class RoadLensChecks {
         for(int i=360*1280;i<colors.length;i++) colors[i]=i%1280<640?0xff205588:0xffdd7722;
         for(boolean left:new boolean[]{true,false}) {
             ViewProfile p=ViewProfile.preset(6,left);
+            // Ce2.1.8: only the left ROAD preset is widened to span420 and
+            // receives the 17-degree vertical-line correction.  The accepted
+            // right ROAD view keeps its original span305 and ray matrix.
+            check(p.span==(left?420:305),"left-only default span");
+            check(p.x==(left?-150:173),"left-only horizontal framing");
+            check(new RoadLens(p,left).span==(left?420f:305f),"left-only fit bypass");
             SideView off=new SideView(p.forDisplay(0),left,826,518);
             check(p.road && p.asCustom().road && off.road==null && p.strength(1)==240,"profile state");
             int[] ramp=new int[1280*720];

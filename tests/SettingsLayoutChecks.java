@@ -23,8 +23,8 @@ public final class SettingsLayoutChecks {
         check(SettingsLayout.SUPPORT.equals("技术支持：月光下一缕发丝&8295P车友们"),"support credit",1440);
         check(!p7.stackedCredits && p7.headerHeight==224 && p7.noteSize==15 && p7.urlSize==19 && p7.authorSize==20,"wide header",1440);
         check(new SettingsLayout(826).stackedCredits,"narrow header",826);
-        check(ArrowStyle.center(826,true)==112 && ArrowStyle.center(826,false)==714,"default arrows",826);
-        check(ArrowStyle.fromBottom(518)==83,"lower corner",826);
+        check(ArrowStyle.center(826,true)==54 && ArrowStyle.center(826,false)==772,"arrows aligned with close center",826);
+        check(ArrowStyle.fromBottom(518)==54,"lower center aligned with close",826);
         check(ArrowStyle.background(false)>>>24==153 && ArrowStyle.background(true)>>>24==77,"day/night opacity",826);
         for(int w=100;w<=2400;w++) {
             float left=ArrowStyle.center(w,true),right=ArrowStyle.center(w,false);

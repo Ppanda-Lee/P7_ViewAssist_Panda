@@ -7,6 +7,10 @@ final class AdaptiveTone {
     static int level(int n) { return n<1 || n>3 ? 2 : n; }
     static String label(int n) { return n==1?"自然":n==3?"增强":"标准"; }
     static float gain(int n) { return n==1?.70f:n==3?1.23f:1f; }
+    // Ce2.1.8: only the daytime 增强 level gets a separate mid-tone lift.
+    // It is deliberately independent of the existing highlight shoulder:
+    // the shoulder stays active, and the new lift fades out before highlights.
+    static float dayGain(int n) { return n==3?.05f:0f; }
     static int selected(int mode,boolean classic,int value) {
         return mode<=0 || classic?0:level(value);
     }
@@ -15,10 +19,13 @@ final class AdaptiveTone {
         float s=Math.max(0,Math.min(1,(x-a)/(b-a)));
         return s*s*(3-2*s);
     }
-    static float tone(float y,float mean,float peak,float gain) {
+    static float tone(float y,float mean,float peak,float gain,float dayGain) {
         float shade=1-.84f*smooth(.04f,.49f,mean);
         float lamp=smooth(.63f,.97f,peak), t=1-y;
-        return y+gain*(.49f*shade*y*t*t*t/(.155f+y)-(.045f+.065f*lamp)*y*y*y);
+        float base=y+gain*(.49f*shade*y*t*t*t/(.155f+y)-(.045f+.065f*lamp)*y*y*y);
+        float day=smooth(.17f,.35f,mean);
+        float mid=smooth(.05f,.22f,y)*(1-smooth(.68f,.94f,y));
+        return base+dayGain*day*mid;
     }
     private static float interpolate(float[] data,int i,float fx,float fy) {
         int j=i%32==31?i:i+1;
@@ -34,6 +41,7 @@ final class AdaptiveTone {
         if(raw==null || raw.length!=1280*720 || level<=0) return raw;
         int[] out=raw.clone();
         float gain=gain(level);
+        float dayGain=dayGain(level);
         int start=360*1280+(left?0:640);
         float[] means=new float[32*18], peaks=new float[32*18];
         for(int i=0;i<means.length;i++) {
@@ -63,7 +71,7 @@ final class AdaptiveTone {
                 detail=NightTone.detail(y,diff);
             }
             float sat=.86f+.20f*smooth(.035f,.23f,y);
-            float base=(tone(y,mean,peak,gain)+detail-y*sat)*255;
+            float base=(tone(y,mean,peak,gain,dayGain)+detail-y*sat)*255;
             out[i]=(c&0xff000000)|channel(c,a,b,d,e,16,mix,sat,base)
                     |channel(c,a,b,d,e,8,mix,sat,base)|channel(c,a,b,d,e,0,mix,sat,base);
         }

@@ -19,7 +19,7 @@ final class SideView {
     SideView(ViewProfile profile, boolean left, int width, int height) {
         this.width = width;
         this.height = height;
-        RoadLens lens = profile.road ? new RoadLens(profile) : null;
+        RoadLens lens = profile.road ? new RoadLens(profile,left) : null;
         road = profile.correction==0 ? null : lens;
         if(lens!=null && road==null) {
             cx=(left?320:960)+lens.rawX; cy=540+lens.rawY;

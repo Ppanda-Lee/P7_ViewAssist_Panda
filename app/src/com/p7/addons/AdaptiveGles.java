@@ -13,7 +13,7 @@ public final class AdaptiveGles {
     private static volatile boolean failed;
     private static volatile long lastPass;
     private final EGLContext context=EGL14.eglGetCurrentContext();
-    private final int program, stage, strength, grid;
+    private final int program, stage, strength, day, grid;
     private final int[] images=new int[2], framebuffer=new int[1];
     private int previous;
     private long time;
@@ -23,6 +23,7 @@ public final class AdaptiveGles {
         program=id;
         stage=glGetUniformLocation(id,"uStage");
         strength=glGetUniformLocation(id,"uQuality");
+        day=glGetUniformLocation(id,"uDay");
         grid=glGetUniformLocation(id,"uGrid");
     }
 
@@ -34,7 +35,7 @@ public final class AdaptiveGles {
         return t==0?"等待首次分区处理":"上次分区处理距今 "+((SystemClock.elapsedRealtime()-t)/1000)+" 秒";
     }
 
-    static void bind(int program, float amount) {
+    static void bind(int program, float amount, float dayAmount) {
         AdaptiveGles s=LOCAL.get();
         if(s==null || s.program!=program || !s.context.equals(EGL14.eglGetCurrentContext())) {
             release();
@@ -45,6 +46,7 @@ public final class AdaptiveGles {
         glUniform1i(s.grid,1);
         glUniform1f(s.stage,0);
         glUniform1f(s.strength,0);
+        if(s.day>=0) glUniform1f(s.day,failed?0:dayAmount);
         s.gain=failed?0:amount;
         if(s.gain==0) s.time=0;
     }

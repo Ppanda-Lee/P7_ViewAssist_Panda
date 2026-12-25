@@ -4,7 +4,9 @@
 
 小鹏 P7 车主维护的转向侧后影像工具。针对 **8295P 车机、Android 12** 开发，基于 [Hades-Heyds 的 P7_ViewAssist](https://github.com/Hades-Heyds/P7_ViewAssist) 修改。改版维护者为[熊猫](https://github.com/Ppanda-Lee)。
 
-**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/Ce2.1.6)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+
+**Ce2.1.9 更新**　左侧“后视镜视野”横向取景 x 从 -173 微调到 -150，保持 span420、17°竖向校正、白天增强及右侧画面不变；减少右侧自身车身并消除左侧边界 clamp。尚未实车验证。版本说明与效果对照见 [docs/Ce2.1.9](docs/Ce2.1.9/README.md)。
 
 **Ce2.1.6 同版修订**　左侧鱼眼预设微调，箭头和关闭按钮随镜像换边。已安装首包的车友请重新下载并覆盖安装。新版 APK 的 SHA-256 以 `83fe00b3d461` 开头。[停车检查](docs/Ce2.1.6/停车检查.md)
 

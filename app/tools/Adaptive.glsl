@@ -1,6 +1,7 @@
 uniform sampler2D uGrid;
 uniform float uStage;
 uniform float uQuality;
+uniform float uDay;
 const vec2 gridSize=vec2(64.0,36.0);
 const vec3 weights=vec3(0.299,0.587,0.114);
 
@@ -54,7 +55,9 @@ vec3 enhance(vec2 q,vec2 uv,vec3 rgb){
     float t=1.0-y;
     float lift=0.49*shade*y*t*t*t/(0.155+y);
     float shoulder=(0.045+0.065*lamp)*y*y*y;
-    float outY=y+uQuality*(lift-shoulder)+detail;
+    float day=smoothstep(0.17,0.35,stats.r);
+    float mid=smoothstep(0.05,0.22,y)*(1.0-smoothstep(0.68,0.94,y));
+    float outY=y+uQuality*(lift-shoulder)+detail+uDay*day*mid;
     float sat=0.86+0.20*smoothstep(0.035,0.23,y);
     return clamp(vec3(outY)+(rgb-y)*sat,0.0,1.0);
 }

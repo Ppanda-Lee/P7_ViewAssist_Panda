@@ -18,13 +18,13 @@ final class ParkingGuard {
     private static final Pattern SCREEN = Pattern.compile("\\bisOnScreen=(true|false)\\b");
     private static final long SETTLE = 350, MAX_GAP = 1500;
     private static final float LIMIT = 11f;
-    private boolean armed, visible, mode21, windowUnknown, incompleteCamera;
-    private long lastR, highAt, clearAt, windowAt, speedAt, modeAt;
+    private boolean armed, visible, windowUnknown, incompleteCamera;
+    private long lastR, highAt, clearAt, speedAt, modeAt;
     private int mode = -1;
     private float speed = Float.NaN;
     private long lastStamp = -1;
     private String lastVector;
-    private boolean newSpeed, newWindow;
+    private boolean newSpeed;
 
     void arm(long now) {
         armed=true;
@@ -33,7 +33,7 @@ final class ParkingGuard {
     }
     boolean armed() { return armed; }
 
-    void start() { newSpeed=newWindow=false; }
+    void start() { newSpeed=false; }
 
     void reply(String raw,long now) {
         if (raw==null) return;
@@ -41,7 +41,6 @@ final class ParkingGuard {
         if (avm.find()) {
             mode=Integer.parseInt(avm.group(1));
             modeAt=now;
-            mode21=mode==21;
         }
         Matcher record=SPEED.matcher(raw);
         if (!record.find()) return;
@@ -98,28 +97,23 @@ final class ParkingGuard {
         }
         if (!any || (!onScreen && (camera || incomplete))) {
             windowUnknown=true;
-            newWindow=false;
-            highAt=0;
             if(camera || incomplete) incompleteCamera=true;
             return -1;
         }
         if (visible && !onScreen) clearAt=now+SETTLE;
         visible=onScreen;
         incompleteCamera=windowUnknown=false;
-        newWindow=true;
-        windowAt=now;
         if (!visible && now>=clearAt) clearAt=0;
         return narrowVisible?1:0;
     }
 
     void finish(long start,long now,int gear,boolean clear) {
         if (!newSpeed) speed=Float.NaN;
-        boolean complete=newWindow && now>=start && now-start<=MAX_GAP;
-        if (!complete) windowUnknown=true;
         if (!armed) return;
-        // Never release on an in-flight poll predating R, a cached gear or a
-        // single speed spike. Require clear focus and a window check in each poll.
-        if (start<=lastR || !complete || !clear || visible || clearAt!=0) {
+        // Speed is the primary release condition after reverse. The window
+        // dump is only used when it positively sees a camera window; missing
+        // or malformed window data no longer resets the speed streak.
+        if (start<=lastR || !clear || visible || clearAt!=0) {
             highAt=0;
         } else if (gear==4) {
             armed=false;
@@ -138,10 +132,6 @@ final class ParkingGuard {
 
     String reason(long now) {
         if (visible) return DisplayPolicy.FACTORY;
-        // Only a recent clear snapshot can bridge a missing query. An
-        // explicit camera header without visibility never qualifies.
-        if (incompleteCamera || !DisplayPolicy.fresh(windowAt,now)
-                || (armed && windowUnknown)) return "窗口待确认";
         if (clearAt!=0) return DisplayPolicy.HOLD;
         if (!armed) return "";
         if (!(speed>=0) || !DisplayPolicy.fresh(speedAt,now)) return "车速待确认";
@@ -151,9 +141,8 @@ final class ParkingGuard {
     String report(long now) {
         String kmh=DisplayPolicy.fresh(speedAt,now) && speed>=0
                 ? String.format(Locale.ROOT,"%.1f km/h",speed) : "无有效数据";
-        String state=visible?"在屏":windowUnknown || !DisplayPolicy.fresh(windowAt,now)?"未知":"未检测到";
+        String state=visible?"在屏":(windowUnknown || incompleteCamera)?"未知":"未检测到";
         return "车速 "+kmh+"    全景模式 "+(DisplayPolicy.fresh(modeAt,now)?String.valueOf(mode):"未知")
-                +(mode21 && DisplayPolicy.fresh(modeAt,now)?"（仅诊断）":"")
                 +"\n原厂窗口 "+state+"    倒车结束保护 "+(!armed?"未启用":highAt==0?"等待 D 挡车速连续超过 11 km/h":"等待再次确认");
     }
 }

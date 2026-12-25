@@ -105,6 +105,7 @@ public final class SettingsActivity extends Activity {
     private TextView overlayState, cameraState, advancedState, lockHint;
     private Button expandPicture;
     private boolean pictureExpanded;
+    private boolean healthExpanded, diagnosticsExpanded;
     private final TextView[] viewSummary=new TextView[2], viewAction=new TextView[2];
     private View permissionCard, lockRow;
     private Button grantAction;
@@ -135,6 +136,7 @@ public final class SettingsActivity extends Activity {
 
     private LinearLayout root;
     private TextView tvLinkState, tvLog, tvProbe, tvHealth, tvTiming;
+    private TextView tvHealthState, tvHealthBrief;
     private Button btnDewarpStrength, btnOverlayPerm, btnCameraPerm;
     private EditText etHost, etPort;
 
@@ -602,6 +604,12 @@ public final class SettingsActivity extends Activity {
         return b;
     }
 
+    private void styleExpandButton(Button button, boolean expanded) {
+        button.setText(expanded ? "收起  ∧" : "展开  ∨");
+        button.setTextColor(expanded ? green() : cOnAccent);
+        button.setBackground(rounded(expanded ? cSurfaceAlt : cAccent, 0, 13));
+    }
+
     private void addButtonRow(LinearLayout card, String title, String desc,
                               String buttonLabel, View.OnClickListener listener) {
         addCardDivider(card);
@@ -681,6 +689,7 @@ public final class SettingsActivity extends Activity {
         tvLog = null;
         tvProbe = null;
         tvHealth = tvTiming = null;
+        tvHealthState = tvHealthBrief = null;
         btnDewarpStrength = null;
         btnOverlayPerm = null;
         btnCameraPerm = null;
@@ -1070,11 +1079,6 @@ public final class SettingsActivity extends Activity {
         side.addView(new View(this), new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        TextView footer = settingText("主题跟随车机",
-                layout.actionSize, cSub, false);
-        footer.setLineSpacing(0f, 1.15f);
-        footer.setPadding(layout.iconInset, layout.rowGap, 0, 0);
-        side.addView(footer);
         viewport.addView(side, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return viewport;
@@ -1192,17 +1196,6 @@ public final class SettingsActivity extends Activity {
         linkHint=(TextView)((LinearLayout)master.getChildAt(0)).getChildAt(1);
         master.setBackground(rounded(cSurface,cStroke,16));
         content.addView(master);
-        LinearLayout links=new LinearLayout(this);
-        links.setGravity(Gravity.CENTER_VERTICAL);
-        TextView views=line(layout.singleColumn?"视角调节":"视角调节   ·   拖动画面，双指缩放",layout.sectionSize,secondary(),false);
-        views.setPadding(px(20),0,0,0);
-        links.addView(views,new LinearLayout.LayoutParams(0,-1,1));
-        TextView geometry=line("调整窗口位置与大小  ›",layout.bodySize,green(),true);
-        geometry.setGravity(Gravity.CENTER);
-        geometry.setBackground(rounded(cSurfaceAlt,0,12));
-        geometry.setOnClickListener(v->switchTab(3));
-        links.addView(geometry,Math.max(170,px(292)),Math.max(48,px(58)));
-        content.addView(links,-1,Math.max(64,px(74)));
         if(layout.singleColumn) {
             content.addView(perspective(0));
             content.addView(new View(this),-1,px(16));
@@ -1219,7 +1212,7 @@ public final class SettingsActivity extends Activity {
         content.addView(quality,-1,Math.max(48,px(60)));
         LinearLayout group=vertical();
         group.setBackground(rounded(cSurface,cStroke,16));
-        group.addView(homeRow("画质增强","关闭后显示原始亮度，保留镜像与校正",swBright,103));
+        group.addView(homeRow("画质增强","自动提亮暗部、压低强光；关闭后使用原始亮度",swBright,103));
         group.addView(divider(),-1,1);
         LinearLayout levels=new LinearLayout(this);
         smartLevels=new Button[3];
@@ -1235,16 +1228,16 @@ public final class SettingsActivity extends Activity {
             if(i>0) levels.addView(new View(this),px(9),1);
             levels.addView(b,Math.max(58,px(110)),Math.max(48,px(70)));
         }
-        LinearLayout lock=homeRow("智能增强强度","",levels,118);
+        LinearLayout lock=homeRow("增强强度","",levels,118);
         lockHint=(TextView)((LinearLayout)lock.getChildAt(0)).getChildAt(1);
         lockRow=lock;
         group.addView(lock);
         group.addView(divider(),-1,1);
         expandPicture=makeButton("",false);
-        expandPicture.setPadding(0,0,0,0);
-        expandPicture.setTextSize(TypedValue.COMPLEX_UNIT_PX,Math.max(17,px(24)));
-        expandPicture.setLayoutParams(new LinearLayout.LayoutParams(Math.max(100,px(186)),Math.max(48,px(70))));
-        LinearLayout more=homeRow("镜像、畸变校正与更多","",expandPicture,116);
+        expandPicture.setTextSize(TypedValue.COMPLEX_UNIT_PX,layout.actionSize);
+        expandPicture.setMinHeight(dp(44));
+        expandPicture.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
+        LinearLayout more=homeRow("高级画面设置","",expandPicture,116);
         advancedState=(TextView)((LinearLayout)more.getChildAt(0)).getChildAt(1);
         advanced.setVisibility(pictureExpanded?View.VISIBLE:View.GONE);
         View.OnClickListener toggle=v->{
@@ -1549,12 +1542,21 @@ public final class SettingsActivity extends Activity {
         void changed() {
             draft.modified=true;
         }
+        void refreshPreviewState() {
+            if(preview==null) return;
+            boolean on=live!=null;
+            preview.setText(on?"实时预览：开":"实时预览：关");
+            preview.setBackground(rounded(on?cAccent:cSurfaceAlt,0,12));
+            preview.setTextColor(on?cOnAccent:secondary());
+        }
         void attach(LinearLayout page) {
             LinearLayout modes=new LinearLayout(SettingsActivity.this);
             modes.setBackground(rounded(cSurfaceAlt,0,14));
-            tabs[0]=option(modes,"单侧打灯",3,v->select(turnSide));
-            tabs[1]=option(modes,"打灯＋另一侧预警",4,v->select(2+turnSide));
-            tabs[2]=option(modes,"双闪",3,v->select(4));
+            tabs[0]=option(modes,"单侧打灯",1,v->select(turnSide));
+            tabs[1]=option(modes,"打灯＋另一侧预警",1,v->select(2+turnSide));
+            tabs[2]=option(modes,"双闪",1,v->select(4));
+            preview=option(modes,"实时预览",1,v->{if(live!=null) endPreview(); else showLive();});
+            refreshPreviewState();
             page.addView(modes,-1,px(84));
             LinearLayout tools=new LinearLayout(SettingsActivity.this);
             directions[0]=option(tools,"左打灯",1,v->select(draft.mixed()?2:0));
@@ -1572,9 +1574,8 @@ public final class SettingsActivity extends Activity {
             hint.setTextSize(TypedValue.COMPLEX_UNIT_PX,layout.bodySize);
             page.addView(hint,-1,px(78));
             LinearLayout bottom=new LinearLayout(SettingsActivity.this);
-            option(bottom,"取消",.8f,v->leaveWindows(0));
-            option(bottom,"复位当前布局",1.2f,v->{endPreview();draft.reset();changed();refresh();});
-            preview=option(bottom,"实时预览",1,v->{if(live!=null) endPreview(); else showLive();});
+            option(bottom,"取消",1f,v->leaveWindows(0));
+            option(bottom,"复位当前布局",1f,v->{endPreview();draft.reset();changed();refresh();});
             Button done=option(bottom,"完成并保存",1,v->finishEdit());
             done.setBackground(rounded(cAccent,0,12));
             done.setTextColor(cOnAccent);
@@ -1828,11 +1829,11 @@ public final class SettingsActivity extends Activity {
                     Toast.makeText(SettingsActivity.this,"无法显示实景，请检查悬浮窗权限",Toast.LENGTH_SHORT).show();
                     return;
                 }
-                preview.setText("返回布局图");
                 live=new LivePreview(reason->{
-                    live=null;remove();preview.setText("实时预览");
+                    live=null;remove();refreshPreviewState();
                     if(reason!=null) Toast.makeText(SettingsActivity.this,reason,Toast.LENGTH_SHORT).show();
                 },feeds);
+                refreshPreviewState();
                 for(int i=0;i<count;i++) {
                     boolean left=draft.left(i);
                     ViewProfile profile=ProfileStore.load(prefs,left);
@@ -2485,35 +2486,40 @@ public final class SettingsActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.addView(buildTopPanel());
-        Button captureToggle=makeButton("停车采集与截图   ›",false);
-        LinearLayout capturePanel=buildCaptureTab();
-        capturePanel.setVisibility(View.GONE);
-        captureToggle.setOnClickListener(v->{
-            boolean show=capturePanel.getVisibility()!=View.VISIBLE;
-            capturePanel.setVisibility(show?View.VISIBLE:View.GONE);
-            captureToggle.setText(show?"收起停车采集与截图":"停车采集与截图   ›");
-        });
-        content.addView(captureToggle,-1,layout.actionHeight+px(12));
-        content.addView(capturePanel);
-
-        addSection(content, "打灯响应");
-        Switch fast = makeSwitch();
-        fast.setChecked(prefs.getBoolean(OverlayGuard.FAST,true));
-        fast.setOnCheckedChangeListener((b,v) -> prefs.edit().putBoolean(OverlayGuard.FAST,v).apply());
-        addFullWidthTile(content,makeSwitchTile("加快首帧（实验）",
-                "查询顺畅时缩短轮询等待。若出现卡顿或不稳定，关闭可恢复原等待时间。", fast));
-        LinearLayout performance = makeCard();
-        addCardHeaderWithButton(performance,"最近五次打灯","清空",v -> {
-            OverlayGuard.timing.clear();
-            tvTiming.setText(OverlayGuard.timeReport());
-        });
-        tvTiming = settingText(OverlayGuard.timeReport(),layout.detailSize,cText,false);
-        tvTiming.setLineSpacing(0,1.25f);
-        tvTiming.setPadding(0,dp(8),0,dp(8));
-        performance.addView(tvTiming);
-        addDescriptionRow(performance,"各列均为收到转向信号后的毫秒数。首次更新指窗口纹理更新，未经过的阶段显示 —。");
-        addFullWidthTile(content,performance);
         addSection(content, "影像保护");
+        addDescriptionRow(content, "倒车后：D 挡连续两次车速超过 11 km/h，或挂 P 挡且原厂退出后恢复；原厂影像或窄路在屏时优先让位。");
+
+        LinearLayout health = makeCard();
+        LinearLayout summaryRow = new LinearLayout(this);
+        summaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        summaryRow.setGravity(Gravity.CENTER_VERTICAL);
+        summaryRow.setPadding(dp(16), dp(12), dp(16), dp(4));
+        LinearLayout summaryText = vertical();
+        tvHealthState = settingText("", layout.titleSize, cText, true);
+        summaryText.addView(tvHealthState);
+        tvHealthBrief = settingText("", layout.bodySize, cSub, false);
+        tvHealthBrief.setLineSpacing(0f, 1.15f);
+        tvHealthBrief.setPadding(0, dp(6), 0, 0);
+        summaryText.addView(tvHealthBrief);
+        summaryRow.addView(summaryText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvHealth = settingText(healthReport(), layout.detailSize, cText, false);
+        tvHealth.setLineSpacing(0f, 1.25f);
+        tvHealth.setPadding(dp(16), dp(12), dp(16), dp(12));
+        tvHealth.setVisibility(healthExpanded ? View.VISIBLE : View.GONE);
+        TextView healthToggle = settingText("", layout.bodySize, green(), true);
+        healthToggle.setPadding(dp(12), dp(8), 0, dp(8));
+        healthToggle.setOnClickListener(v -> {
+            healthExpanded = !healthExpanded;
+            tvHealth.setVisibility(healthExpanded ? View.VISIBLE : View.GONE);
+            healthToggle.setText(healthExpanded ? "收起详细状态  ∧" : "查看详细状态  ∨");
+        });
+        healthToggle.setText(healthExpanded ? "收起详细状态  ∧" : "查看详细状态  ∨");
+        summaryRow.addView(healthToggle);
+        health.addView(summaryRow);
+        addCardDivider(health);
+        health.addView(tvHealth);
+        addFullWidthTile(content, health);
+
         Switch guard = makeSwitch();
         guard.setChecked(prefs.getBoolean(OverlayGuard.STRICT,true));
         guard.setOnCheckedChangeListener((b,v) -> prefs.edit().putBoolean(OverlayGuard.STRICT,v).apply());
@@ -2522,20 +2528,6 @@ public final class SettingsActivity extends Activity {
         freeze.setOnCheckedChangeListener((b,v) -> prefs.edit().putBoolean(OverlayGuard.FREEZE,v).apply());
         addTileRow(content,makeSwitchTile("信号超时保护","挡位或前台信号超时暂停浮窗",guard),
                 makeSwitchTile("冻结遮挡","画面停更后遮住旧帧，更新后恢复",freeze));
-        LinearLayout health = makeCard();
-        Button timeout = makeButton(prefs.getInt(OverlayGuard.LIMIT,700)+" ms",false);
-        timeout.setOnClickListener(v -> {
-            int limit = prefs.getInt(OverlayGuard.LIMIT,700);
-            int next = limit == 700 ? 1000 : limit == 1000 ? 500 : 700;
-            prefs.edit().putInt(OverlayGuard.LIMIT,next).apply();
-            timeout.setText(next+" ms");
-        });
-        addFullWidthTile(content,makeControlTile("停更阈值","点击切换 500、700、1000 ms，首次出图另等 1.5 秒",timeout));
-        tvHealth = settingText(healthReport(),layout.detailSize,cText,false);
-        tvHealth.setLineSpacing(0,1.25f);
-        tvHealth.setPadding(0,dp(12),0,dp(12));
-        health.addView(tvHealth);
-        addFullWidthTile(content,health);
         addSection(content, "系统");
         LinearLayout sysCard = makeCard();
         addButtonRow(sysCard, "使用说明", "打灯、BSD/DOW、鱼眼与浮窗操作", "查看 ›",
@@ -2555,10 +2547,59 @@ public final class SettingsActivity extends Activity {
         content.addView(sysCard);
 
         addSection(content, "诊断与调试");
+        LinearLayout diagContent = vertical();
+        diagContent.setVisibility(diagnosticsExpanded ? View.VISIBLE : View.GONE);
+        Button diagToggle = makeButton("", false);
+        diagToggle.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
+        diagToggle.setMinHeight(dp(44));
+        diagToggle.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
+        styleExpandButton(diagToggle, diagnosticsExpanded);
+        diagToggle.setContentDescription((diagnosticsExpanded ? "收起" : "展开") + "高级诊断与测试");
         LinearLayout diagCard = makeCard();
-        addButtonRow(diagCard,"摄像头预览","单独检查相机输入，调节视角请进入画面页。","打开",v->openCameraPreview());
-        addCardDivider(diagCard);
-        addCardHeaderWithButton(diagCard, "主窗更新探针", "清空探针",
+        diagCard.addView(homeRow("高级诊断与测试", "最近五次打灯 · 停更阈值 · 状态日志 · 停车采集", diagToggle, 116));
+        addFullWidthTile(content, diagCard);
+
+        Button captureToggle = makeButton("停车采集与截图   ›", false);
+        LinearLayout capturePanel = buildCaptureTab();
+        capturePanel.setVisibility(View.GONE);
+        captureToggle.setOnClickListener(v -> {
+            boolean show = capturePanel.getVisibility() != View.VISIBLE;
+            capturePanel.setVisibility(show ? View.VISIBLE : View.GONE);
+            captureToggle.setText(show ? "收起停车采集与截图" : "停车采集与截图   ›");
+        });
+        diagContent.addView(captureToggle, -1, layout.actionHeight + px(12));
+        diagContent.addView(capturePanel);
+
+        addSection(diagContent, "打灯响应");
+        Switch fast = makeSwitch();
+        fast.setChecked(prefs.getBoolean(OverlayGuard.FAST, true));
+        fast.setOnCheckedChangeListener((b, v) -> prefs.edit().putBoolean(OverlayGuard.FAST, v).apply());
+        addFullWidthTile(diagContent, makeSwitchTile("加快首帧（实验）",
+                "查询顺畅时缩短轮询等待。若出现卡顿或不稳定，关闭可恢复原等待时间。", fast));
+        LinearLayout performance = makeCard();
+        addCardHeaderWithButton(performance, "最近五次打灯", "清空", v -> {
+            OverlayGuard.timing.clear();
+            tvTiming.setText(OverlayGuard.timeReport());
+        });
+        tvTiming = settingText(OverlayGuard.timeReport(), layout.detailSize, cText, false);
+        tvTiming.setLineSpacing(0, 1.25f);
+        tvTiming.setPadding(0, dp(8), 0, dp(8));
+        performance.addView(tvTiming);
+        addDescriptionRow(performance, "各列均为收到转向信号后的毫秒数。首次更新指窗口纹理更新，未经过的阶段显示 —。");
+        addFullWidthTile(diagContent, performance);
+        Button timeout = makeButton(prefs.getInt(OverlayGuard.LIMIT, 700) + " ms", false);
+        timeout.setOnClickListener(v -> {
+            int limit = prefs.getInt(OverlayGuard.LIMIT, 700);
+            int next = limit == 700 ? 1000 : limit == 1000 ? 500 : 700;
+            prefs.edit().putInt(OverlayGuard.LIMIT, next).apply();
+            timeout.setText(next + " ms");
+        });
+        addFullWidthTile(diagContent, makeControlTile("停更阈值", "点击切换 500、700、1000 ms，首次出图另等 1.5 秒", timeout));
+
+        LinearLayout diagDetail = makeCard();
+        addButtonRow(diagDetail, "摄像头预览", "单独检查相机输入，调节视角请进入画面页。", "打开", v -> openCameraPreview());
+        addCardDivider(diagDetail);
+        addCardHeaderWithButton(diagDetail, "主窗更新探针", "清空探针",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2571,10 +2612,10 @@ public final class SettingsActivity extends Activity {
         tvProbe.setTypeface(Typeface.MONOSPACE);
         tvProbe.setLineSpacing(0f, 1.13f);
         tvProbe.setPadding(0, dp(10), 0, dp(8));
-        diagCard.addView(tvProbe);
+        diagDetail.addView(tvProbe);
 
-        addCardDivider(diagCard);
-        addCardHeaderWithButton(diagCard, "状态日志", "清空日志",
+        addCardDivider(diagDetail);
+        addCardHeaderWithButton(diagDetail, "状态日志", "清空日志",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -2587,14 +2628,16 @@ public final class SettingsActivity extends Activity {
         tvLog.setTypeface(Typeface.MONOSPACE);
         tvLog.setLineSpacing(0f, 1.13f);
         tvLog.setPadding(0, dp(10), 0, dp(8));
-        diagCard.addView(tvLog);
-        content.addView(diagCard);
-
-        TextView themeNote = settingText(
-                "主题：跟随车机昼夜状态 · 当前" + (nightMode ? "夜间" : "白天"),
-                layout.detailSize, cSub, false);
-        themeNote.setPadding(dp(4), dp(12), 0, 0);
-        content.addView(themeNote);
+        diagDetail.addView(tvLog);
+        addFullWidthTile(diagContent, diagDetail);
+        diagToggle.setOnClickListener(v -> {
+            diagnosticsExpanded = !diagnosticsExpanded;
+            diagContent.setVisibility(diagnosticsExpanded ? View.VISIBLE : View.GONE);
+            styleExpandButton(diagToggle, diagnosticsExpanded);
+            diagToggle.setContentDescription((diagnosticsExpanded ? "收起" : "展开") + "高级诊断与测试");
+        });
+        content.addView(diagContent);
+        refreshHealthSummary();
         return content;
     }
 
@@ -2631,6 +2674,32 @@ public final class SettingsActivity extends Activity {
                 + "\n" + ExposureProbe.report();
     }
 
+    private String healthBrief() {
+        String gear = "", window = "";
+        for (String raw : OverlayGuard.report().split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("挡位 ")) {
+                int cut = line.indexOf("    全景模式");
+                gear = cut > 0 ? line.substring(0, cut) : line;
+            } else if (line.startsWith("原厂窗口 ")) {
+                int cut = line.indexOf("    倒车结束保护");
+                window = cut > 0 ? line.substring(0, cut) : line;
+            }
+        }
+        if (gear.isEmpty()) return "打开详细状态查看当前数据";
+        return window.isEmpty() ? gear : gear + "    " + window;
+    }
+
+    private void refreshHealthSummary() {
+        if (tvHealthState == null) return;
+        String status = OverlayGuard.status();
+        boolean normal = "信号正常".equals(status);
+        boolean bad = OverlayGuard.ADB_ERROR.equals(status) || status.contains("异常") || status.contains("超时");
+        tvHealthState.setText(normal ? "●  一切正常" : "●  " + status);
+        tvHealthState.setTextColor(normal ? green() : bad ? cDanger : cText);
+        tvHealthBrief.setText(healthBrief());
+    }
+
     private void refreshStates() {
         suppress = true;
         try {
@@ -2660,10 +2729,8 @@ public final class SettingsActivity extends Activity {
                 boolean mirror=fish && prefs.getBoolean(K_MIRROR,false);
                 advancedState.setText("鱼眼侧后"+(fish?"已开":"已关")+"   ·   镜像"+(mirror?"已开":"已关")
                         +"   ·   校正"+(fish && dewarp>0?"已开":"已关"));
-                expandPicture.setText(pictureExpanded?"收起  ∧":"展开  ∨");
-                expandPicture.setContentDescription((pictureExpanded?"收起":"展开")+"镜像、校正和更多画面设置");
-                expandPicture.setTextColor(pictureExpanded?green():cOnAccent);
-                expandPicture.setBackground(rounded(pictureExpanded?cSurfaceAlt:cAccent,0,13));
+                styleExpandButton(expandPicture,pictureExpanded);
+                expandPicture.setContentDescription((pictureExpanded?"收起":"展开")+"高级画面设置");
                 for(int i=0;i<2;i++) {
                     ViewProfile p=ProfileStore.load(prefs,i==0);
                     String correction=dewarp<=0?"关":p.correction<0?LEVELS[Math.min(dewarp,3)]:p.correction+"%";
@@ -2737,6 +2804,7 @@ public final class SettingsActivity extends Activity {
         }
         renderStatusChip();
         if (tvHealth != null) tvHealth.setText(healthReport());
+        refreshHealthSummary();
         if (tvTiming != null) tvTiming.setText(OverlayGuard.timeReport());
         drainServiceLogs();
         refreshPermissionButtons();

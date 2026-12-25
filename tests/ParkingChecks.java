@@ -30,15 +30,15 @@ public final class ParkingChecks {
     }
     void run() {
         poll(4,MODE+"21]",null,true);
-        check(false,"startup without a window snapshot");
+        check(true,"startup without a window snapshot is not blocked outside reverse");
         poll(4,MODE+"0]",NARROW+"\n"+NAV,true);
-        check(false,"truncated camera even outside mode 21");
+        check(true,"truncated window record no longer globally blocks ordinary turns");
         poll(4,MODE+"21]",NARROW+"false\n"+NAV,true);
         check(true,"hidden bare camera title and leftover mode 21");
         if(p.narrow) throw new AssertionError("hidden window leaked into snapshot");
         poll(4,MODE+"21]",NARROW+"\n"+NAV,true);
-        if(p.narrow || !"窗口待确认".equals(p.reason(t,true))) throw new AssertionError("unpaired window");
-        check(false,"truncated camera record must not inherit navigation visibility");
+        if(p.narrow) throw new AssertionError("unpaired window leaked into narrow");
+        check(true,"truncated camera record must not inherit navigation visibility or block turns");
         poll(4,null,NAV+NARROW+"true\n",true);
         if(!p.narrow || !p.reason(t,true).equals(DisplayPolicy.NARROW)) throw new AssertionError("visible narrow view");
         poll(4,null,null,true);check(false,"unknown cannot clear narrow");
@@ -49,7 +49,7 @@ public final class ParkingChecks {
         poll(4,null,NAV,true);check(false,"factory exit settling even outside R");
         poll(4,null,NAV,true);check(true,"confirmed 360 exit");
         for(int i=0;i<7;i++)poll(4,null,null,true);
-        check(false,"old clear window cannot stay valid indefinitely");
+        check(true,"missing window data no longer blocks ordinary turns");
         poll(4,null,NAV,true);check(true,"fresh window recovery");
         poll(3,null,NAV,true);
         poll(1,speed("13",0),NAV,true);
@@ -71,11 +71,13 @@ public final class ParkingChecks {
         drive("15");poll(1,speed("17",t-500),NAV,true);check(false,"repeated timestamp");
         drive("16");poll(1,speed("17",t),NAV,false);check(false,"no focus");
         drive("16");poll(0,speed("17",t),NAV,true);check(false,"cached D");
-        drive("16");poll(1,speed("17",t),null,true);check(false,"missing windows");
-        drive("16");poll(1,speed("17",t),NAV+AVM,true);check(false,"incomplete camera window");
+        // A missing or truncated window dump no longer resets the reverse
+        // speed streak. Both valid >11 samples are enough on their own.
+        drive("16");poll(1,speed("17",t),null,true);check(true,"missing windows does not hold speed release");
+        drive("16");poll(1,speed("17",t),NAV+AVM,true);check(true,"incomplete camera record does not hold speed release");
         drive("16");poll(1,speed("17",t),AVM+"true\n"+NAV,true);check(false,"visible overlay");
         poll(1,speed("17",t),AVM+"false\n"+NAV,true);check(false,"settling");
-        drive("12");check(false,"first clear");
+        drive("12");check(true,"released by prior two valid high-speed samples");
         drive("12.1");check(true,"second clear");
         drive("0");check(true,"not a global limit");
         poll(1,MODE+"21]",NAV,true);check(true,"stale mode21 without camera window");
@@ -90,7 +92,7 @@ public final class ParkingChecks {
         drive("14");check(false,"lamp R veto");
         p.startLamps();p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=1",t);
         drive("0");check(false,"lamp R to D");
-        poll(4,null,NAV,true);check(false,"conflicting parking gear");
+        poll(4,null,NAV,true);check(true,"latest effective gear clears reverse hold");
         p.startLamps();p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=4",t);
         poll(4,null,NAV,true);poll(4,null,NAV,true);
         p.startLamps();p.lampReply("lastEvent: Property=VCU_CURRENT_GEARLEV value=1",t);
@@ -99,6 +101,9 @@ public final class ParkingChecks {
         p.vehicleStart(t+50);p.vehicleFinish(t+100);check(false,"query threw");
         drive("14");check(false,"after failure");
         drive("14");check(true,"verified recovery");
+        poll(3,null,NAV,true);check(false,"R arms before direct P");
+        poll(4,null,NAV,true);check(false,"R to P still settling");
+        poll(4,null,NAV,true);check(true,"R to P clears without forward speed");
         System.out.println("ParkingChecks OK: R, N, P, 60s standstill, missing/conflicting samples, AVM, speed and recovery");
     }
     public static void main(String[] args) { new ParkingChecks().run(); }

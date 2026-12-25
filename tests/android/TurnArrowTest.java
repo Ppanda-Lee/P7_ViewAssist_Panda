@@ -49,9 +49,10 @@ public class TurnArrowTest {
                     for (int width:new int[]{826,440,1000}) {
                         int height=Math.round(width*.627f);
                         layout(host,width,height);
-                        int x=Math.round(width*.135f);
+                        int x=54;
                         assertEquals(onLeft?x:width-x,arrow.getX()+35,.1f);
-                        assertEquals(height-Math.round(height*.16f),arrow.getY()+23,.1f);
+                        assertEquals(height-54,arrow.getY()+23,.1f);
+                        assertEquals(close.getTop()+34f,arrow.getY()+23f,.1f);
                         assertEquals(onLeft?width-88:20,close.getLeft());
                         assertEquals(height-88,close.getTop());
                         assertEquals((width-80)/2,hint.getLeft());

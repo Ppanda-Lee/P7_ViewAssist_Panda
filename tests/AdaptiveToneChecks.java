@@ -9,24 +9,31 @@ public class AdaptiveToneChecks {
         check(AdaptiveTone.selected(1,false,0)==2,"default standard");
         for(int l=1;l<=3;l++) {
             float gain=AdaptiveTone.gain(l);
+            float dayGain=AdaptiveTone.dayGain(l);
             for(int a=0;a<=10;a++) for(int b=a;b<=10;b++) {
                 float prev=-1;
                 for(int n=0;n<=255;n++) {
                     float y=n/255f;
-                    float v=AdaptiveTone.tone(y,a*.1f,b*.1f,gain);
+                    float v=AdaptiveTone.tone(y,a*.1f,b*.1f,gain,dayGain);
                     check(v>=0 && v<=1 && v>prev,"tone reversal");
                     prev=v;
                 }
             }
             float prev=-1;
             for(int n=0;n<=255;n++) {
-                float y=n/255f,v=AdaptiveTone.tone(y,y,y,gain);
+                    float y=n/255f,v=AdaptiveTone.tone(y,y,y,gain,dayGain);
                 check(v>prev,"flat gradient "+n);
                 prev=v;
             }
-            check(AdaptiveTone.tone(.1f,.1f,.15f,gain)>.1f,"shadow");
-            check(AdaptiveTone.tone(.9f,.6f,.99f,gain)<.9f,"lamp");
+            check(AdaptiveTone.tone(.1f,.1f,.15f,gain,dayGain)>.1f,"shadow");
+            check(AdaptiveTone.tone(.9f,.6f,.99f,gain,dayGain)<.9f,"lamp");
         }
+        float base=AdaptiveTone.tone(.5f,.45f,.95f,AdaptiveTone.gain(2),0);
+        float bright=AdaptiveTone.tone(.5f,.45f,.95f,AdaptiveTone.gain(3),AdaptiveTone.dayGain(3));
+        check(bright-base>.035f,"daytime enhanced midtone must not be subtle");
+        check(AdaptiveTone.dayGain(1)==0 && AdaptiveTone.dayGain(2)==0,"only enhanced level");
+        check(AdaptiveTone.tone(.9f,.45f,.95f,AdaptiveTone.gain(3),AdaptiveTone.dayGain(3))<.9f,
+                "daytime highlight protection");
         int[] raw=new int[1280*720];
         Arrays.fill(raw,gray(22));
         int[] baseline=AdaptiveTone.preview(raw,true,2);

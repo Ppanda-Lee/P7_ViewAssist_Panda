@@ -39,17 +39,17 @@ public final class DewarpGles {
     // One atomic snapshot keeps fixed and adaptive filtering mutually exclusive.
     private static volatile int lighting;
     static void night(boolean enabled, boolean raw) {
-        configureLight(enabled,raw,0);
+        configureLight(enabled,raw,0,false);
     }
-    static void configureLight(boolean fixed,boolean raw,int level) {
-        lighting=(fixed?4:0)|(raw?8:0)|level;
+    static void configureLight(boolean fixed,boolean raw,int level,boolean night) {
+        lighting=(fixed?4:0)|(raw?8:0)|(night?0:16)|level;
     }
     private static int revision=-1, savedLevel=-1;
     private static Lens leftLens,rightLens;
 
     private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level) {
         ViewProfile p=ProfileStore.load(prefs,left);
-        return new Lens(left,p.strength(level),p.road ? new RoadLens(p) : null);
+        return new Lens(left,p.strength(level),p.road ? new RoadLens(p,left) : null);
     }
 
     private DewarpGles() {
@@ -111,7 +111,9 @@ public final class DewarpGles {
         int state=lighting;
         boolean eligible=NightTone.useShader(key,true,(state&8)!=0,lens!=null);
         int level=eligible && !AdaptiveGles.failed()?state&3:0;
-        AdaptiveGles.bind(program,level==0?0:AdaptiveTone.gain(level));
+        boolean daylight=(state&16)!=0;
+        AdaptiveGles.bind(program,level==0?0:AdaptiveTone.gain(level),
+                level==0 || !daylight ? 0f : AdaptiveTone.dayGain(level));
         int night=GLES20.glGetUniformLocation(program,"uNight");
         if(night>=0) GLES20.glUniform1f(night,
                 eligible && level==0 && (state&4)!=0?1f:0f);

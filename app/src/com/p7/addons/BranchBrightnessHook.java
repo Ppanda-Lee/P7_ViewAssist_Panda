@@ -100,7 +100,7 @@ public final class BranchBrightnessHook {
             State state=stateFor(context);
             state.night=NightMode.isNight(context);
             DewarpGles.configureLight(NightTone.enabled(mode,state.night,lock),ParkingCapture.isRaw(),
-                    preferred(prefs,mode));
+                    preferred(prefs,mode),state.night);
             if (watcher!=null) watcher.close();
             watcher=new NightMode.Watcher(context, () -> {
                 // Do not perform a second vehicle poll or touch camera ownership.
@@ -189,7 +189,7 @@ public final class BranchBrightnessHook {
         boolean fixed=NightTone.enabled(mode,night,lock);
         boolean relay=LivePreview.relayAvailable(service);
         int quality=preferred(prefs,mode);
-        DewarpGles.configureLight(fixed,ParkingCapture.isRaw(),quality);
+        DewarpGles.configureLight(fixed,ParkingCapture.isRaw(),quality,night);
         // The relay flag can still be false before camera startup. Keep the
         // GL preference primed but retain the legacy path for direct video.
         if (quality>0 && relay) mode=0;

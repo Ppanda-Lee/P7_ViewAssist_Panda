@@ -2,6 +2,24 @@ package com.p7.addons;
 public final class PolicyChecks {
     private static final String NAV="Window #0 Window{a u0 nav/.Map}\nisOnScreen=true\n";
     static void expect(boolean condition) { if (!condition) throw new AssertionError(); }
+    private static void reverseFreshness() {
+        DisplayPolicy p=new DisplayPolicy(0);
+        p.vehicleStart(10);
+        p.windows(NAV,11);
+        p.gearSample(3,false,20);
+        p.focusSample(false,true,21);
+        p.vehicleFinish(22);
+        expect(p.reason(3020,true).equals(DisplayPolicy.R)); // exactly 3 s old is still fresh
+        expect(p.reason(3021,true).equals(DisplayPolicy.STALE)); // stale R must not stick forever
+        p.vehicleStart(4000);
+        p.gearSample(1,false,4010);
+        p.focusSample(false,true,4011);
+        p.vehicleFinish(4012);
+        expect(p.reason(4012,true).equals(DisplayPolicy.HOLD));
+        p.focusSample(false,true,4361);
+        p.vehicleFinish(4362);
+        expect(p.reason(4362,true).equals("车速待确认"));
+    }
     private static void reversePriority() {
         DisplayPolicy p=new DisplayPolicy(0);
         String event="lastEvent: Property=VCU_CURRENT_GEARLEV ";
@@ -23,7 +41,10 @@ public final class PolicyChecks {
         p.startLamps();
         p.lampReply(event+"int32Values: []",200);
         p.gearSample(0,false,220);
-        expect(p.reason(3200,false).equals(DisplayPolicy.R));
+        // A 3.1 s old R no longer claims the car is still reversing. The
+        // parking latch still blocks, now reporting that speed is unknown.
+        expect(p.reason(3200,true).equals(DisplayPolicy.STALE));
+        expect(p.reason(3200,false).equals("车速待确认"));
         p.vehicleStart(3201);
         p.windows(NAV,3202);
         p.gearSample(1,false,3250);
@@ -72,14 +93,12 @@ public final class PolicyChecks {
         bounded.startLamps();
         bounded.turnStarted(100);
         expect(bounded.reason(1099,true).equals(DisplayPolicy.WAIT));
-        expect(bounded.reason(1100,true).equals(DisplayPolicy.STALE));
+        // The wait is a short best-effort guard. Once its deadline passes,
+        // ordinary gear freshness decides; it must not stay a permanent latch.
+        expect(bounded.reason(1100,true).isEmpty());
         bounded.turnStarted(1101);
-        expect(bounded.reason(1102,false).equals(DisplayPolicy.STALE));
+        expect(bounded.reason(1102,false).isEmpty()); // expiry is not re-armed until valid gear arrives
         bounded.gearSample(1,false,1150);
-        expect(bounded.reason(1151,true).equals(DisplayPolicy.STALE));
-        bounded.vehicleStart(1152);
-        bounded.gearSample(1,false,1155);
-        expect(bounded.reason(1156,true).isEmpty());
         bounded.turnStarted(1160);
         expect(bounded.reason(1161,true).equals(DisplayPolicy.WAIT));
         bounded.gearSample(1,false,1170); // query started before this turn epoch
@@ -129,7 +148,9 @@ public final class PolicyChecks {
         expect(conflict.reason(31,true).isEmpty());
         expect(!conflict.canCapture(31));
         conflict.gearSample(4,false,32);
-        expect(!conflict.canCapture(33));
+        // The conflicting two-source gate is intentionally gone: the most
+        // recent effective gear (P here) is used consistently by capture too.
+        expect(conflict.canCapture(33));
         conflict.gearSample(4,true,34);
         expect(conflict.canCapture(35));
         expect(!DisplayPolicy.STOCK_GEAR.matcher(event+"value=30").find());
@@ -160,7 +181,9 @@ public final class PolicyChecks {
         p.focusSample(false,true,540);
         p.windows(NAV,550);
         p.vehicleFinish(560);
-        expect(p.reversePending() && !p.canCapture(561));
+        // Restored improved behavior: a fresh gear carried by the lamp reply
+        // is sufficient, even if the primary vehicle query has not replied yet.
+        expect(!p.reversePending() && p.canCapture(561));
         expect(p.vehicleDelay(500,562)==200);
         p.vehicleStart(770);
         p.vehicleReply("ok",780);
@@ -194,10 +217,11 @@ public final class PolicyChecks {
         expect(!p.reconnect(91000));
         p.vehiclePoll.start();p.vehiclePoll.reply("good");p.vehiclePoll.finish();
         expect(!p.reconnect(92000));
-        System.out.println("PASS: primary gear required, bounded retries, silent transport recovery");
+        System.out.println("PASS: lamp-carried gear fallback, bounded retries, silent transport recovery");
     }
     public static void main(String[] args) {
         recovery();
+        reverseFreshness();
         reversePriority();
         DisplayPolicy p = new DisplayPolicy(100);
         expect(p.reason(200,true).equals(DisplayPolicy.WAIT));

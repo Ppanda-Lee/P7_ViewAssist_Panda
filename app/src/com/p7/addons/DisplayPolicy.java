@@ -16,7 +16,7 @@ final class DisplayPolicy {
     private final ParkingGuard parking = new ParkingGuard();
     private boolean factoryInReply, gotGear, gotFocus;
     private long waitingForGearAt, gearWaitDeadline, vehicleStartedAt;
-    private boolean lampGearDecoded;
+    private boolean lampGearDecoded, gearWaitExpired;
     private long reconnectAfter;
 
     // The lamp grep also returns metadata and history for GEARLEV. Only a
@@ -53,7 +53,7 @@ final class DisplayPolicy {
     }
 
     synchronized void turnStarted(long now) {
-        if (lampGearDecoded) return;
+        if (lampGearDecoded || gearWaitExpired) return;
         if (waitingForGearAt==0) gearWaitDeadline=now+GEAR_WAIT_MS;
         // Each rising edge is a new gear epoch. The deadline stays tied to
         // the first wait so a blinking lamp cannot postpone timeout forever.
@@ -92,7 +92,7 @@ final class DisplayPolicy {
     synchronized void vehicleFinish(long now) {
         vehiclePoll.finish();
         int g=effectiveGear(now);
-        boolean clear=gotGear && g>0 && !gearConflict(now) && gotFocus && !factory && !narrow
+        boolean clear=gotGear && g>0 && gotFocus && !factory && !narrow
                 && confirmExitAt==0
                 && resumeAt==0 && waitingForGearAt==0;
         parking.finish(vehicleStartedAt,now,g,clear);
@@ -100,7 +100,7 @@ final class DisplayPolicy {
 
     synchronized long vehicleDelay(long original,long now) {
         boolean missing=waitingForGearAt!=0 || !gotFocus || parking.needsWindow()
-                || gearConflict(now) || (!gotGear && (parking.armed() || !fresh(lampGearAt,now)));
+                || (!gotGear && (parking.armed() || !fresh(lampGearAt,now)));
         return vehiclePoll.delay(original,now,missing);
     }
 
@@ -118,7 +118,7 @@ final class DisplayPolicy {
     }
 
     synchronized boolean canCapture(long now) {
-        return effectiveGear(now)==4 && !gearConflict(now) && reason(now,true).isEmpty();
+        return effectiveGear(now)==4 && reason(now,true).isEmpty();
     }
 
     synchronized boolean reversePending() { return parking.armed(); }
@@ -129,12 +129,6 @@ final class DisplayPolicy {
         if (lampGear>=1 && lampGear<=4 && fresh(lampGearAt,now)
                 && (lampGear==3 || (g!=3 && lampGearAt>gearAt))) g=lampGear;
         return g;
-    }
-
-    private boolean gearConflict(long now) {
-        return gear>=1 && gear<=4 && fresh(gearAt,now)
-                && lampGear>=1 && lampGear<=4 && fresh(lampGearAt,now)
-                && gear!=lampGear;
     }
 
     synchronized String vehicleReport(long now) {
@@ -211,8 +205,9 @@ final class DisplayPolicy {
         if (fromLamps || vehicleStartedAt > waitingForGearAt) {
             waitingForGearAt=0;
             gearWaitDeadline=0;
+            gearWaitExpired=false;
         }
-        if (!fromLamps) gotGear=true;
+        gotGear=true;
         if (value==3) parking.arm(now);
         int previous = fromLamps ? lampGear : gear;
         if (previous == 3 && value != 3) confirmExitAt=now+350;
@@ -245,11 +240,17 @@ final class DisplayPolicy {
     static boolean fresh(long at, long now) { return at > 0 && now - at <= FRESH_MS; }
 
     synchronized String reason(long now, boolean strict) {
-        if (gear == 3 || lampGear == 3) return R;
+        if (effectiveGear(now) == 3) return R;
         if (factory) return FACTORY;
         if (narrow) return NARROW;
         if (waitingForGearAt!=0) {
-            return now<gearWaitDeadline ? WAIT : STALE;
+            if (now < gearWaitDeadline) return WAIT;
+            // A transient gear-wait guard must not become a permanent lock.
+            // After its deadline rely on the normal freshness check. Blink
+            // edges cannot re-arm it until a valid gear sample arrives.
+            waitingForGearAt=0;
+            gearWaitDeadline=0;
+            gearWaitExpired=true;
         }
         if (resumeAt!=0) return HOLD;
         if (strict && (effectiveGear(now)<=0 || !fresh(focusAt,now))) {

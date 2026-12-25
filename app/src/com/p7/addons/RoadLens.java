@@ -4,11 +4,21 @@ package com.p7.addons;
  * The focal estimate is from garage markings, not a factory calibration. */
 final class RoadLens {
     static final float F = 195f, APERTURE = 544f;
+    // Ce2.1.8 left-only preview constants.  At 826x518 the left rear-view
+    // mirror first widens to span420, then applies a 17-degree vertical-line
+    // shear, crops the invalid side wedges and zooms both axes equally.
+    // The affine below folds that final output back into virtual-camera
+    // coordinates, so the shader keeps using the same uRoad matrix contract.
+    private static final float WIDE_W = 826f, WIDE_H = 518f;
+    private static final float WIDE_SHEAR = .305f;
+    private static final float WIDE_CROP = 79f, WIDE_TOP = 61f;
+    private static final float WIDE_ZOOM = WIDE_W / (WIDE_W - 2f * WIDE_CROP);
     final float[] rays = new float[9]; // column-major, shared with GLES
     final float span;
     final float rawX,rawY,rawSpan,rc,rs;
 
-    RoadLens(ViewProfile p) {
+    RoadLens(ViewProfile p) { this(p,false); }
+    RoadLens(ViewProfile p, boolean left) {
         double a=p.x/F, b=p.y/F, r=Math.toRadians(p.rotation/10.);
         double ca=Math.cos(a), sa=Math.sin(a), cb=Math.cos(b), sb=Math.sin(b);
         double cr=Math.cos(r), sr=Math.sin(r);
@@ -18,7 +28,10 @@ final class RoadLens {
         set(6,sa*cb,sb,ca*cb);
         // Narrow only when an extreme adjustment would sample a neighbouring lens.
         double hi=p.span,lo=0;
-        if (!fits(hi)) {
+        boolean wide = left && p.preset == ViewProfile.ROAD;
+        // The widened left view intentionally uses more of the fisheye edge.
+        // It is the same RoadLens formula, not a second lens algorithm.
+        if (!wide && !fits(hi)) {
             for(int i=0;i<10;i++) {
                 double mid=(lo+hi)/2;
                 if (fits(mid)) lo=mid; else hi=mid;
@@ -38,6 +51,26 @@ final class RoadLens {
         rawSpan=(float)Math.min(span,Math.min(sx,sy));
         rc=(float)(rawSpan*cr);
         rs=(float)(rawSpan*sr);
+        if (wide) {
+            // Source (final output) uv -> widened, vertically-sheared virtual
+            // camera uv.  Values are derived at 826x518:
+            //   xp = crop + (x+.5)/zoom - .5 - shear*(yp-cy)
+            //   yp = (y+top+.5)/zoom - .5
+            // then mirrored u_pre=.5-(xp+.5)/W, v_pre=(yp+.5-H/2)/W.
+            // The same affine is valid for the shader because its d matches
+            // the normalized SideView u,v coordinates after aspect scaling.
+            final double[] affine = {
+                    .808716707021792, .246658595641646, -7.7783770790707e-05,
+                    0, .808716707021792, -0.00025502875669084,
+                    0, 0, 1};
+            final float[] old = rays.clone();
+            for (int i=0;i<3;i++) {
+                double x0=old[i], x1=old[i+3], x2=old[i+6];
+                rays[i]   =(float)(x0*affine[0]+x1*affine[3]+x2*affine[6]);
+                rays[i+3] =(float)(x0*affine[1]+x1*affine[4]+x2*affine[7]);
+                rays[i+6] =(float)(x0*affine[2]+x1*affine[5]+x2*affine[8]);
+            }
+        }
     }
 
     private void set(int i,double a,double b,double c) {

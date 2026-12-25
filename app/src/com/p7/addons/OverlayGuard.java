@@ -3,6 +3,8 @@ package com.p7.addons;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.SurfaceTexture;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.TextureView;
@@ -33,7 +35,11 @@ public final class OverlayGuard {
     public static void pollDone(String reply) {
         lampPollCost=now()-lampPollAt;
         DisplayPolicy p=signals;
-        if (p!=null) p.lampReply(reply,now());
+        if (p!=null) {
+            long t=now();
+            p.lampReply(reply,t);
+            if(p.lampGear==3 && DisplayPolicy.fresh(p.lampGearAt,t)) requestRImmediateHide();
+        }
     }
     public static void pollFinish() {
         DisplayPolicy p=signals;
@@ -204,6 +210,7 @@ public final class OverlayGuard {
                 +timing.report();
     }
     static volatile DisplayPolicy signals;
+    private static volatile Object serviceRef;
     private static volatile boolean carryReverse;
     static volatile long inputAt, inputTimestamp, primaryAt, secondaryAt;
     private static volatile boolean strict = true;
@@ -216,6 +223,7 @@ public final class OverlayGuard {
 
     public static void begin(Object service) {
         end();
+        serviceRef=service;
         ProfileStore.initialize((Context)service);
         LivePreview.bind(service);
         BranchBrightnessHook.prepare((Context)service);
@@ -235,6 +243,7 @@ public final class OverlayGuard {
         BranchBrightnessHook.reset();
         if (signals!=null) carryReverse=signals.reversePending();
         signals = null;
+        serviceRef = null;
         reason = "";
         lastModeBlock = null;
         needReview = false;
@@ -247,7 +256,10 @@ public final class OverlayGuard {
 
     public static void gear(int value) {
         DisplayPolicy p=signals;
-        if (p!=null) p.gearSample(value,false,now());
+        if (p!=null) {
+            p.gearSample(value,false,now());
+            if (value==3) requestRImmediateHide();
+        }
     }
     public static void left(boolean on) { DisplayPolicy p=signals; if (p!=null) p.lamp(true,on,now()); }
     public static void right(boolean on) { DisplayPolicy p=signals; if (p!=null) p.lamp(false,on,now()); }
@@ -331,6 +343,31 @@ public final class OverlayGuard {
         m.invoke(service,(Object[]) args);
     }
 
+    private static void hideNow(Object service) throws ReflectiveOperationException {
+        if (field(service,"slotPShown").getBoolean(service)
+                || field(service,"slotSShown").getBoolean(service)) invoke(service,"hideAllSlots");
+        if (field(service,"cameraDevice").get(service)!=null) invoke(service,"closeCameraOnly");
+        FrameWatch.stop();
+    }
+
+    // R arrives on the signal worker thread. Do not wait for the 500 ms
+    // brightness tick to remove an already visible turn overlay.
+    private static void requestRImmediateHide() {
+        final Object service=serviceRef;
+        if (service==null) return;
+        try {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override public void run() {
+                    if(signals==null || serviceRef!=service) return;
+                    try {
+                        if(!DisplayPolicy.R.equals(check(service))) return;
+                        hideNow(service);
+                    } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                }
+            });
+        } catch (RuntimeException ignored) { }
+    }
+
     static void tick(Object service, SharedPreferences prefs, TextureView primary, TextureView secondary) {
         LivePreview.check(service);
         strict=prefs.getBoolean(STRICT,true);
@@ -340,10 +377,7 @@ public final class OverlayGuard {
             reason=check(service);
             if (!reason.isEmpty()) {
                 needReview=true;
-                if (field(service,"slotPShown").getBoolean(service)
-                        || field(service,"slotSShown").getBoolean(service)) invoke(service,"hideAllSlots");
-                if (field(service,"cameraDevice").get(service)!=null) invoke(service,"closeCameraOnly");
-                FrameWatch.stop();
+                hideNow(service);
                 return;
             }
             DisplayPolicy p=signals;

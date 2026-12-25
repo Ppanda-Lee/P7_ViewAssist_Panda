@@ -40,7 +40,9 @@ public final class EditorChecks {
             check(road.road && road.preset==6 && road.strength(p.getInt("dewarp_fisheye",0))==240,"projection");
             ViewProfile a=ViewGesture.adjust(road,true,.04,0,1.25,10);
             ViewProfile b=ViewGesture.adjust(road,false,.04,0,.8,10);
-            check(a.road && a.preset==4 && a.span==244 && b.span==381,"pinch holds lens");
+            // Ce2.1.8 uses the wider span420 for the left ROAD default only.
+            check(a.road && a.preset==4 && a.span==(left?336:244)
+                    && b.span==(left?520:381),"pinch holds lens");
             check(a.x>road.x && b.x<road.x && a.rotation>road.rotation && b.rotation<road.rotation,"mirrored drag/roll");
         }
         check(ViewGesture.MODES.length==3 && ViewGesture.tab(2)==-1
