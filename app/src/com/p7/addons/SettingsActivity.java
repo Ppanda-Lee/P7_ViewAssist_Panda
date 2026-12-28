@@ -3546,9 +3546,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 视野菜单用绿底白字标出当前视野。\n\n"
-                + "• 窗口布局精简为三排控件，放大布局示意图，实时预览单独显示。\n\n"
-                + "• 开启「副窗同步主窗」后，副窗跟随同侧主窗取景，位置和大小仍可单独调整。修改后请点「完成并保存」。";
+        String notes="• 取消安装前的「去授权」弹窗。系统授权、重试和操作结果都在软件更新页显示。\n\n"
+                + "• 可以选择本机 ADB 为本应用开启安装权限，或使用鹏友助手安装。仍需确认安装。\n\n"
+                + "• 也可将校验通过的 APK 保存到 Download，手动打开安装。保留原有影像和窗口设置。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
                 .setMessage(notes).setPositiveButton("关闭",null).show();
     }
