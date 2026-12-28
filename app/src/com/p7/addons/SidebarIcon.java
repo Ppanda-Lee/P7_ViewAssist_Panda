@@ -10,6 +10,13 @@ import android.view.View;
 final class SidebarIcon extends View {
     private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path outline = new Path();
+    private boolean badge;
+
+    void setBadge(boolean visible) {
+        if (badge==visible) return;
+        badge=visible;
+        invalidate();
+    }
 
     SidebarIcon(Context context, int tab, int color) {
         super(context);
@@ -50,6 +57,13 @@ final class SidebarIcon extends View {
                 outline.moveTo(10,4); outline.lineTo(10,20);
                 outline.moveTo(10,11); outline.lineTo(22,11);
                 break;
+            case SettingsLayout.UPDATE_TAB:
+                outline.moveTo(12,2); outline.lineTo(12,15);
+                outline.moveTo(6,10); outline.lineTo(12,16); outline.lineTo(18,10);
+                outline.moveTo(2,16); outline.lineTo(2,19);
+                outline.quadTo(2,22,5,22); outline.lineTo(19,22);
+                outline.quadTo(22,22,22,19); outline.lineTo(22,16);
+                break;
         }
     }
 
@@ -57,6 +71,14 @@ final class SidebarIcon extends View {
         int save = canvas.save();
         canvas.scale(getWidth() / 24f, getHeight() / 24f);
         canvas.drawPath(outline, pen);
+        if (badge) {
+            int old=pen.getColor();
+            pen.setStyle(Paint.Style.FILL);
+            pen.setColor(0xfffa4045);
+            canvas.drawCircle(20.5f,3.5f,3.4f,pen);
+            pen.setColor(old);
+            pen.setStyle(Paint.Style.STROKE);
+        }
         canvas.restoreToCount(save);
     }
 }

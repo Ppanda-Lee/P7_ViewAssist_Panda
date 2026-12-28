@@ -75,9 +75,16 @@ final class FrameWatch {
         void poll(long t,long swap) {
             TextureView v=view.get();
             if (v==null || !v.isShown() || !v.isAttachedToWindow()) { bind(null); return; }
+            long current=0;
             try {
                 SurfaceTexture texture=v.getSurfaceTexture();
-                long current=texture==null || texture.isReleased() ? 0 : texture.getTimestamp();
+                if (texture!=null && !texture.isReleased()) current=texture.getTimestamp();
+            } catch (RuntimeException unavailable) {
+                // A surface can disappear between isReleased and getTimestamp.
+                // An unreadable frame must still age toward the freeze limit.
+                if (!v.isAttachedToWindow()) { bind(null); return; }
+            }
+            try {
                 if (current!=0 && current!=stamp) {
                     stamp=current;
                     last=t;
@@ -92,8 +99,8 @@ final class FrameWatch {
                     View root=v.getRootView();
                     if (root != covered.get()) {
                         reveal();
-                        covered=new WeakReference<>(root);
                         root.getOverlay().add(shield);
+                        covered=new WeakReference<>(root);
                     }
                     shield.setBounds(0,0,root.getWidth(),root.getHeight());
                 } else reveal();

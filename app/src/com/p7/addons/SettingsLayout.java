@@ -2,12 +2,34 @@ package com.p7.addons;
 
 /** Physical pixels measured within the 1440 px P7 settings pane, excluding the vehicle controls. */
 final class SettingsLayout {
+    static final int UPDATE_TAB = 4;
+    // Ignore transient zero/tiny surfaces while the launcher reparents the task.
+    static boolean needsReflow(int previous, int width, int height) {
+        return width>=480 && height>0 && Math.abs(width-previous)>4;
+    }
+    static String addWindowEvent(String history,String event) {
+        String rows=history.isEmpty()?event:history+"\n"+event;
+        int count=1;
+        for(int i=rows.length()-1;i>=0;i--) {
+            if(rows.charAt(i)=='\n' && ++count>12) return rows.substring(i+1);
+        }
+        return rows;
+    }
+    static final String[] TITLES = {"画面","预警","系统","窗口布局","软件更新"};
+    static final int[] ORDER = {0,3,1,2,UPDATE_TAB};
+    static int validTab(int tab) { return tab>=0 && tab<TITLES.length ? tab : 0; }
+    static boolean updateBadge(int current, int checked) { return current>0 && checked>current; }
     static final int SAFE_TOP = 180;
     // The launcher draws the avatar and status icons over both window bounds.
     // Keep the header independent of overlay positions and editor insets.
     static final int SYSTEM_BAND = 88, CREDIT_ROW = 34, STATUS_ROW = 44;
     static final int HEADER_RULE = SYSTEM_BAND + 2 * CREDIT_ROW + STATUS_ROW + 6;
     static final int HEADER_HEIGHT = HEADER_RULE + 18;
+    // The preview dialog uses dp for its heading but the launcher reserves
+    // physical pixels. Keep both the title and the first action row clear.
+    static int previewTop(int heading,int divider,int gap) {
+        return Math.max(SYSTEM_BAND,SAFE_TOP-heading-divider-gap);
+    }
     static final String ORIGINAL_URL = "https://github.com/Hades-Heyds/P7_ViewAssist";
     static final String REPOSITORY = "Ppanda-Lee/P7_ViewAssist_Panda";
     static final String PANDA_URL = "https://github.com/"+REPOSITORY;
@@ -24,6 +46,31 @@ final class SettingsLayout {
     final int switchWidth;
     final int sectionSize, titleSize, bodySize, detailSize, actionSize, actionHeight;
     final boolean singleColumn;
+    final int editorModesHeight, editorToolsHeight, editorMapHeight;
+    final int updateButtonWidth, updateButtonHeight, sourceWidth;
+    static final String PARK_TITLE = "P 挡自动弹窗";
+    static final String[] VIEW_MODES={ViewGesture.label(0),ViewGesture.label(1),"自由布局"};
+    static final String FREE_HINT="双击画面编辑取景，拖动边缘改变形状";
+    static final String[] MANUAL_STEPS={"拖动窗口移位，双击画面进入编辑。","左右滑动画面，双指缩放，拖动边缘改变窗口形状。","再次双击保存，点右下角「完成」退出。"};
+    static final String PARK_DESCRIPTION = "收到开门预警时，显示对应侧影像\n确认副驾有人时，显示双侧影像 15 秒";
+
+    // Keep asymmetric preferences intact until the driver operates the merged switch.
+    static boolean parkChecked(boolean door, boolean passenger) {
+        return door || passenger;
+    }
+
+    static String parkNote(boolean door, boolean passenger) {
+        if (door != passenger) {
+            return (door ? "沿用旧设置，仅开门预警时弹窗。" : "沿用旧设置，仅副驾有人时弹窗。")
+                    + "关闭后重新开启，两项同时生效。";
+        }
+        return "副驾弹窗可提前关闭。离开 P 挡或确认副驾无人后，才会再次触发。";
+    }
+
+    static String linkStatus(boolean active, boolean requested, String status) {
+        if (!active) return requested ? "启动中…" : "未运行";
+        return "已启动".equals(status) ? "等待信号" : status;
+    }
 
     SettingsLayout(int width) {
         // On smaller split screens reserve more of the window for the two settings columns.
@@ -61,6 +108,15 @@ final class SettingsLayout {
         actionSize = Math.round(16 + 5 * compact);
         actionHeight = Math.round(48 + 12 * compact);
         singleColumn = width - navigation - end < 700;
+        updateButtonWidth = Math.max(144, Math.round(211 * scale));
+        updateButtonHeight = Math.max(66, Math.round(76 * scale));
+        sourceWidth = singleColumn ? -1 : Math.max(314,Math.round(435 * scale));
+        // Leave 56 physical pixels after the top and bottom margins in narrow panes.
+        editorModesHeight = Math.max(64, Math.round(84 * scale));
+        editorToolsHeight = Math.max(64, Math.round(72 * scale));
+        // Reserve room for the mode hint and the complete save row on the P7.
+        int available=1080-headerHeight-2*editorModesHeight-Math.max(80,Math.round(106*scale))-editorToolsHeight-60-66-92-12;
+        editorMapHeight = Math.min(available,Math.min(338,(width-navigation-end)/2));
     }
 
     static String permissionLabel(String name, boolean granted) {

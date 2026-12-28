@@ -12,7 +12,8 @@ final class NightTone {
     static boolean useShader(String key, boolean enabled, boolean raw, boolean preview) {
         if (!enabled) return false;
         if ("P".equals(key) || "S".equals(key)) return !raw;
-        return preview && ("CE_EDIT_0".equals(key) || "CE_EDIT_1".equals(key));
+        return preview && ("CE_EDIT_0".equals(key) || "CE_EDIT_1".equals(key)
+                || key!=null && (key.startsWith("CE_EDIT_0_") || key.startsWith("CE_EDIT_1_")));
     }
 
     static float tone(float y) {

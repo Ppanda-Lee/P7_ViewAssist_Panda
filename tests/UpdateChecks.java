@@ -23,10 +23,18 @@ public class UpdateChecks {
         check(AppUpdater.apiUrl(false).equals(AppUpdater.RELEASES_API), "direct api url");
         String apk = "https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/download/P2.2.0/P7_VA_P2.2.0.apk";
         String sixtyFourA = new String(new char[64]).replace('\0', 'a');
+        check(AppUpdater.validAsset("P2.2.0","P7_VA_P2.2.0.apk",apk),"official asset");
+        check(!AppUpdater.validAsset("P2.2.0","test.apk",apk),"unrelated APK");
+        check(!AppUpdater.validAsset("P2.2.0","../P7_VA_P2.2.0.apk",apk),"noncanonical name");
+        check(!AppUpdater.validAsset("P2.2.1","P7_VA_P2.2.1.apk",apk),"wrong release");
+        check(AppUpdater.versionCode("P1844674407370956.0.0")==-1,"overflow");
         AppUpdater.Release r = new AppUpdater.Release("P2.2.0", "title", "notes", "page",
                 "P7_VA_P2.2.0.apk", apk, sixtyFourA, 123, 20200, true);
         check(AppUpdater.downloadUrl(r, true).equals(AppUpdater.MIRROR_PREFIX + apk), "mirror download url");
         check(AppUpdater.downloadUrl(r, false).equals(apk), "direct download url");
+        check(AppUpdater.cacheName(r).equals(sixtyFourA+"-P7_VA_P2.2.0.apk"),"cache identity");
+        check(!AppUpdater.validAsset(r.tag,r.apkName,apk+"?other"),"exact URL");
+        check(!AppUpdater.validAsset(r.tag,r.apkName,apk.replace("github.com","example.org")),"source");
         check(AppUpdater.isSha256(sixtyFourA), "sha shape");
         check(!AppUpdater.isSha256(sixtyFourA.substring(1)), "short sha");
         check("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

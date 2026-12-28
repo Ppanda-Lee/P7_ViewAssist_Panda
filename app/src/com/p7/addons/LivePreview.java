@@ -21,6 +21,9 @@ public final class LivePreview {
     private static volatile Object bound;
     private static volatile LivePreview current;
     private static volatile java.lang.ref.WeakReference<Object> cancelledOpen;
+    private static final java.util.concurrent.atomic.AtomicLong sequence=new java.util.concurrent.atomic.AtomicLong();
+    private final long generation=sequence.incrementAndGet();
+    private final PreviewRecovery recovery=new PreviewRecovery();
     private final Object service;
     private final Listener listener;
     private final Feed[] feeds;
@@ -42,6 +45,12 @@ public final class LivePreview {
 
     static boolean relayAvailable(Object s) {
         try {return s!=null && flag(s,"glRelayMode") && !flag(s,"glRelayDisabled");}
+        catch(ReflectiveOperationException | RuntimeException e) {return false;}
+    }
+
+    static boolean manualEditorOpen() {
+        Object s=bound;
+        try { return s!=null && current==null && flag(s,"slotEditActive"); }
         catch(ReflectiveOperationException | RuntimeException e) {return false;}
     }
 
@@ -113,12 +122,43 @@ public final class LivePreview {
         try {
             if(p.attached && !flag(service,"slotEditActive")) { p.stop("编辑已结束"); return; }
         } catch(ReflectiveOperationException | RuntimeException e) { p.stop("无法确认预览状态"); return; }
-        long now=OverlayGuard.now();
-        for(Feed f:p.feeds) {
-            if(f.last==0 ? now-p.start>5500 : now-f.last>1300) {
-                p.stop("未收到持续更新的视频，可改用停车静帧");
-                return;
+        if(!p.attached) p.connect();
+        if(current!=p) return;
+        long last=Long.MAX_VALUE;
+        for(Feed f:p.feeds) last=Math.min(last,f.last);
+        int action=p.recovery.tick(OverlayGuard.now(),p.start,last,p.attached && p.ownsEditor && !p.raw);
+        if(action==PreviewRecovery.STOP) p.stop("预览未收到画面，请点实时预览重试");
+        else if(action==PreviewRecovery.RETRY) p.recover();
+    }
+
+    private Object read(String name) throws ReflectiveOperationException {
+        Field f=service.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(service);
+    }
+    private void call(String name) throws ReflectiveOperationException {
+        Method m=service.getClass().getDeclaredMethod(name);
+        m.setAccessible(true);
+        m.invoke(service);
+    }
+    private void recover() {
+        try {
+            if(current!=this || bound!=service || unavailable()!=null || !flag(service,"slotEditActive")) return;
+            for(Feed f:feeds) if(!f.view.isAvailable() || f.view.getSurfaceTexture()!=f.texture) {
+                stop("预览窗口已更换，请重新打开"); return;
             }
+            call("refreshRelayOutputs");
+            if(flag(service,"cameraOpening")) return;
+            if(read("cameraDevice")==null) {
+                if(!flag(service,"cameraReopenPending")) call("openCamera");
+            } else {
+                Field sig=service.getClass().getDeclaredField("sessionTargetSig");
+                sig.setAccessible(true);
+                sig.set(service,"");
+                call("createPreviewSession");
+            }
+        } catch(ReflectiveOperationException | RuntimeException e) {
+            android.util.Log.w("P7Addons","preview retry",e);
         }
     }
 
@@ -158,11 +198,12 @@ public final class LivePreview {
         final String key;
         volatile DewarpGles.Lens lens;
         Object target;
+        SurfaceTexture texture;
         long last;
         ViewProfile profile;
         boolean left,mirror;
         int strength;
-        Feed(TextureView view,int index) { this.view=view; key="CE_EDIT_"+index; }
+        Feed(TextureView view,int index) { this.view=view; key="CE_EDIT_"+index+"_"+generation; }
         void frame() {
             if(profile==null || view.getWidth()<1 || view.getHeight()<1) return;
             SideView crop=new SideView(profile.forDisplay(strength),left,view.getWidth(),view.getHeight());
@@ -227,7 +268,9 @@ public final class LivePreview {
             of.setAccessible(true);
             for(Feed f:feeds) {
                 f.frame();
-                f.target=of.invoke(null,f.key,f.view.getSurfaceTexture());
+                f.texture=f.view.getSurfaceTexture();
+                f.texture.setDefaultBufferSize(SideView.FRAME_W,SideView.FRAME_H);
+                f.target=of.invoke(null,f.key,f.texture);
                 if(f.target==null) throw new IllegalStateException("missing texture");
             }
             Method open=service.getClass().getDeclaredMethod("openSlotEditor",String.class,String.class,boolean.class);
@@ -236,8 +279,10 @@ public final class LivePreview {
             attached=true;
             ownsEditor=true;
             opening=true;
+            call("cancelCameraLinger");
             open.invoke(service,null,feeds[0].left?"LEFT":"RIGHT",true);
             if(!flag(service,"slotEditActive")) stop("原车正在使用影像，未进入预览");
+            else if(current==this) call("refreshRelayOutputs");
         } catch(ReflectiveOperationException | RuntimeException e) {
             android.util.Log.w("P7Addons","live edit",e);
             stop("无法开启视频，请使用停车静帧");
@@ -284,12 +329,23 @@ public final class LivePreview {
         for(Feed f:feeds) {
             f.view.setSurfaceTextureListener(null);
             f.light.destroy();
+            if(f.texture!=null) try {
+                Object relay=read("glRelay");
+                if(relay!=null) {
+                    Method detach=relay.getClass().getDeclaredMethod("detachOutput",String.class,SurfaceTexture.class);
+                    detach.setAccessible(true);
+                    detach.invoke(relay,f.key,f.texture);
+                }
+            } catch(ReflectiveOperationException | RuntimeException e) {
+                android.util.Log.w("P7Addons","preview detach",e);
+            }
         }
         if(ownsEditor) {
             try {
                 Method close=service.getClass().getDeclaredMethod("closeSlotEditInternal");
                 close.setAccessible(true);
                 close.invoke(service);
+                call("refreshRelayOutputs");
             } catch(ReflectiveOperationException | RuntimeException e) {
                 android.util.Log.e("P7Addons","live close",e);
             }

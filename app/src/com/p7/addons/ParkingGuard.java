@@ -7,11 +7,11 @@ import java.util.regex.Pattern;
 /** Owned by DisplayPolicy. All calls are made under that policy's lock. */
 final class ParkingGuard {
     private static final Pattern SPEED = Pattern.compile(
-            "lastEvent:\\s*Property=IMU_SCULOCAT_CARSPEED\\b[^\\r\\n]*");
+            DisplayPolicy.EVENT+"IMU_SCULOCAT_CARSPEED\\b[^\\r\\n]*");
     private static final Pattern VECTOR = Pattern.compile("floatValues:\\s*\\[([^\\]]*)\\]");
     private static final Pattern STAMP = Pattern.compile("(?i)\\btimestamp\\s*[:=]\\s*(\\d+)");
-    private static final Pattern MODE = Pattern.compile("lastEvent:\\s*Property=AVM_DISPLAY_MODE\\b[^\\r\\n]*?"
-            + "(?:\\bvalue=\\s*|\\bint32Values:\\s*\\[\\s*)(\\d{1,5})(?=[\\s,}\\]]|$)");
+    private static final Pattern MODE = Pattern.compile(DisplayPolicy.EVENT+"AVM_DISPLAY_MODE\\b[^\\r\\n]*?"
+            + "(?:\\bvalue=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)(\\d{1,5})(?=[\\s,}\\]]|$)");
     private static final Pattern HEADER = Pattern.compile("Window #\\d+ Window\\{");
     private static final Pattern CAMERA = Pattern.compile("\\bcom\\.xiaopeng\\.xmart\\.camera(?=[/\\s}]|$)");
     private static final Pattern NARROW = Pattern.compile("\\scom\\.xiaopeng\\.xmart\\.camera\\}");

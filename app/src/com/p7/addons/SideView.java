@@ -19,7 +19,7 @@ final class SideView {
     SideView(ViewProfile profile, boolean left, int width, int height) {
         this.width = width;
         this.height = height;
-        RoadLens lens = profile.road ? new RoadLens(profile,left) : null;
+        RoadLens lens = RoadLens.forView(profile,left);
         road = profile.correction==0 ? null : lens;
         if(lens!=null && road==null) {
             cx=(left?320:960)+lens.rawX; cy=540+lens.rawY;
@@ -44,14 +44,24 @@ final class SideView {
             return;
         }
         // Keep the entire rotated footprint in one quadrant, with 4px to spare.
-        double h = (double) height / width;
-        double rx = (Math.abs(cos) + h * Math.abs(sin)) / 2;
-        double ry = (Math.abs(sin) + h * Math.abs(cos)) / 2;
-        double span = Math.min(profile.span, Math.min(316 / rx, 176 / ry));
-        double dx = 316 - span * rx, dy = 176 - span * ry;
+        Footprint f=new Footprint(cos,sin,width,height);
+        double span=Math.min(profile.span,f.limit);
+        double dx=f.maxX(span), dy=f.maxY(span);
         cx = (left ? 320 : 960) + Math.max(-dx, Math.min(dx, profile.x));
         cy = 540 + Math.max(-dy, Math.min(dy, profile.y));
         scale = width / span;
+    }
+
+    static final class Footprint {
+        final double rx,ry,limit;
+        Footprint(double cos,double sin,int width,int height) {
+            double h=(double)height/width;
+            rx=(Math.abs(cos)+h*Math.abs(sin))/2;
+            ry=(Math.abs(sin)+h*Math.abs(cos))/2;
+            limit=Math.min(316/rx,176/ry);
+        }
+        double maxX(double span) { return 316-span*rx; }
+        double maxY(double span) { return 176-span*ry; }
     }
 
     // The stock shader occupies 11% of its canvas. Preserve its opaque edge.
@@ -85,8 +95,7 @@ final class SideView {
         double lens = left ? 320 : 960;
         double dx = cx + u*cos + v*sin - lens, dy = cy - u*sin + v*cos - 540;
         double k = 1 - strength*.001*(dx*dx+dy*dy)/(360*360);
-        int sx = (int)(lens + dx*k), sy = (int)(540 + dy*k);
-        return pixels[sy*FRAME_W+sx];
+        return RoadLens.sampleQuadrant(pixels,left,dx*k,dy*k);
     }
 
     static int width(boolean wide, int screenW, int screenH, boolean dual) {

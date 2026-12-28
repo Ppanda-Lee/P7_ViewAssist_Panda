@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.xiaopeng.qa.camera">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- The resource IDs are owned by the pinned resources.arsc in both builds. -->
+    <application android:theme="@style/AppTheme" android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false" android:supportsRtl="false">
+        <activity android:name="com.p7.addons.SettingsActivity" android:exported="true"
+            android:resizeableActivity="true" android:launchMode="singleInstance"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="fontScale|layoutDirection|density|smallestScreenSize|screenSize|uiMode|screenLayout|orientation|navigation|keyboardHidden|keyboard|touchscreen|locale|mnc|mcc">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="com.xiaopeng.intent.category.VIRTUAL_HOME_PRIMARY"/>
+                <category android:name="com.xiaopeng.intent.category.VIRTUAL_HOME_SECONDARY"/>
+            </intent-filter>
+            <!-- P7 IVI task declarations for the settings entry only. -->
+            <meta-data android:name="com.xiaopeng.metadata.activity.flags" android:value="0x6"/>
+            <meta-data android:name="com.xiaopeng.metadata.activity.system.ui.flags" android:value="0x800"/>
+            <meta-data android:name="com.xiaopeng.metadata.task.areas" android:value="secondary|primary|logical"/>
+            <meta-data android:name="com.xiaopeng.metadata.task.screens" android:value="ivi"/>
+        </activity>
+        <provider android:name="com.p7.addons.UpdateFileProvider" android:authorities="com.xiaopeng.qa.camera.update"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name="com.xiaopeng.qa.camera.CameraTestActivity" android:exported="false"/>
+        <service android:name="com.xiaopeng.qa.camera.CameraOverlayService" android:exported="false" android:foregroundServiceType="camera"/>
+        <receiver android:name="com.xiaopeng.qa.camera.TestSignalReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.xiaopeng.qa.camera.TEST_SIGNAL"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

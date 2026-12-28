@@ -58,7 +58,30 @@ public final class PatchOverlay {
         // Borrow the stock editor lifecycle, AVM checks and slot restoration.
         // Only replace the editor's two output surfaces while our UI owns it.
         String live="Lcom/p7/addons/LivePreview;->";
+        // The stock settings entry passes null + both=true. Route only the four
+        // explicit new requests to its existing single-slot editor. Preserve
+        // the busy check above this anchor and the legacy two-window fallback.
+        StringBuilder routes=new StringBuilder();
+        for(String slot:new String[]{"P","S"}) for(String side:new String[]{"LEFT","RIGHT"}) {
+            String request=slot+"_"+side;
+            routes.append("const-string v0, \""+request+"\"\n    "+
+                    "invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z\n    "+
+                    "move-result v0\n    if-eqz v0, :skip_"+request+"\n    "+
+                    "const-string v1, \""+slot+"\"\n    const-string p1, \""+side+"\"\n    "+
+                    "const/4 v0, 0x0\n    invoke-direct {p0, v1, p1, v0}, "+S+
+                    "->openSlotEditor(Ljava/lang/String;Ljava/lang/String;Z)V\n    return-void\n    "+
+                    ":skip_"+request+"\n    ");
+        }
+        after(".line 6730\n    :cond_8",routes.toString().stripTrailing());
+        // evaluateSlots runs on main, including factory-exit retries and
+        // warning updates. Drop cancelled requests before checking preview
+        // ownership. Keep independent WARN and passenger events intact.
         enter(".method private evaluateSlots(Ljava/lang/String;)V",
+                call("","invalidTurns()I")+"\n    move-result v0\n    const/4 v2, 0x0\n    "+
+                "and-int/lit8 v1, v0, 0x1\n    if-eqz v1, :p7_keep_left\n    "+
+                "iput-boolean v2, p0, "+S+"->evtTurnLeft:Z\n    :p7_keep_left\n    "+
+                "and-int/lit8 v1, v0, 0x2\n    if-eqz v1, :p7_keep_right\n    "+
+                "iput-boolean v2, p0, "+S+"->evtTurnRight:Z\n    :p7_keep_right\n    "+
                 "invoke-static {p0}, "+live+"events(Ljava/lang/Object;)V");
         // v0 still contains the primary slot string. v1 is free after its
         // display label has been copied into v8.
@@ -99,7 +122,8 @@ public final class PatchOverlay {
                 ".line 4762\n    "+call("","sessionDelay()J")+"\n    move-result-wide v0");
         before("new-instance v1, "+BASE+"SignalMonitor;",call("p0","begin(Ljava/lang/Object;)V"));
         enter(".method private stopLinkInternal()V",call("","end()V"));
-        enter(".method public onDestroy()V",call("","end()V"));
+        enter(".method public onDestroy()V",call("","end()V")+
+                "\n    invoke-static {p0}, Lcom/p7/addons/BranchFisheyeHook;->releaseService(Ljava/lang/Object;)V");
         String check=call("p0","blocked(Ljava/lang/Object;)Z")+"\n    move-result v0\n    if-eqz v0, :p7_continue\n    ";
         enter(".method private applyAssignment("+"Ljava/lang/String;".repeat(5)+")V",
                 check+"const/4 p1, 0x0\n    const/4 p2, 0x0\n    const/4 p3, 0x0\n    const/4 p4, 0x0\n    :p7_continue\n    "+
@@ -128,6 +152,22 @@ public final class PatchOverlay {
              "invoke-direct {p0}, "+S+"->resetAvmSendMemo()V");
         before("const-string p1, \"TURN\"\n\n    return-object p1",
                 call("p1","allowTurn(Ljava/lang/String;)Z")+"\n    move-result v0\n    if-eqz v0, :cond_9");
+        enter(".method private closeOverlayFromButton()V",call("","dismissPassenger()V"));
+        // The original close path hides both slots but leaves their TURN
+        // requests set. Its closeSuppressedDir only filters new callbacks.
+        after("iput-object v2, p0, "+S+"->closeSuppressedDir:Ljava/lang/String;",
+                "const/4 v1, 0x0\n    iput-boolean v1, p0, "+S+"->evtTurnLeft:Z\n    "+
+                "iput-boolean v1, p0, "+S+"->evtTurnRight:Z");
+        save();
+
+        // Keep p0 (v9) and the service (v1) intact. v0/v2 are the original
+        // left/right warning bits. Only v8 is needed to unpack the mask.
+        load("CameraOverlayService$10");
+        if (!text.contains(".method public run()V\n    .registers 10\n"))
+            throw new IllegalStateException("Unexpected alarm callback register layout");
+        String warnCall="invoke-static {v1, v0, v2}, "+S+"->access$1200("+S+"ZZ)V";
+        before(warnCall,call("v1, v0, v2","mergePassenger(Landroid/content/Context;ZZ)I")+
+                "\n    move-result v8\n    and-int/lit8 v0, v8, 0x1\n    shr-int/lit8 v2, v8, 0x1");
         save();
 
         // Preserve current lamp demand when the original code would discard a
@@ -137,6 +177,10 @@ public final class PatchOverlay {
                 "invoke-static {v1}, Lcom/p7/addons/OverlayCorners;->applyWindow(Landroid/view/View;)V");
         after("iput-object v9, v0, "+BASE+"CameraOverlayService$BsdEditWindow;->closeView:Landroid/view/View;",
                 call("v9","editorDone(Landroid/view/View;)V"));
+        save();
+        // Free-layout crop gestures move horizontally. Leave frame positioning and saved Y intact.
+        load("CameraOverlayService$BsdEditWindow$4");
+        once("iput v0, p1, "+BASE+"CameraOverlayService$BsdEditWindow;->panY:F","nop");
         save();
         load("CameraOverlayService$9");
         enter(".method public run()V",
@@ -186,7 +230,7 @@ public final class PatchOverlay {
                 text.split(java.util.regex.Pattern.quote(windows),-1).length!=4)
             throw new IllegalStateException("Unexpected SignalGate query count");
         text=text.replace("lastEvent: ?Property=","lastEvent:[[:space:]]*Property=")
-                 .replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED)")
+                 .replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED|SRS_PSNGR_OCCUPANCY_ST)")
                  .replace(windows,"Window #[0-9]+ Window\\\\{|isOnScreen=");
         // Keep snapshot, synchronous refresh and overlay policy on the same
         // visibility decision. The stock parser only checks a window title.
@@ -288,7 +332,20 @@ public final class PatchOverlay {
         String old="vec2 c = uDewarp.xy + d * (1.0 + uDewarp.w * rr) * uDewarp.z;";
         if(text.split(java.util.regex.Pattern.quote(old),-1).length!=3) throw new IllegalStateException("shader anchors");
         String road="vec2 c; if (uDewarp.w > 0.0) { "+
-                "vec3 ray = uRoad * vec3(d, 1.0); float len = max(length(ray.xy), 0.0001); "+
+                // Same inverse sample as MirrorCurve. No additional texture reads.
+                "vec2 m=d; if(uDewarp.x<0.9 && abs(d.x)<=0.5 && abs(d.y)<259.0/826.0){ "+
+                "highp float x=(0.5-d.x)*826.0; highp float y=259.0+d.y*826.0; "+
+                "highp float b=(3.35*smoothstep(63.,273.,x)*smoothstep(-440.,-259.,-x)-3.6*smoothstep(-140.,-20.,-x))*smoothstep(180.,346.,y)*smoothstep(-518.,-402.,-y) "+
+                "+0.7*smoothstep(402.,507.,x)*smoothstep(-598.,-512.,-x)*smoothstep(138.,222.,y)*smoothstep(-370.,-286.,-y); "+
+                "if(x<172. && y>343.){ float z=(x-85.)/31.; "+
+                "float n=smoothstep(-172.,-111.,-x)*smoothstep(343.,416.,y)*smoothstep(-518.,-490.,-y)* "+
+                "(2.15*smoothstep(451.,490.,y)*smoothstep(-52.,-4.,-x) "+
+                "-1.5*smoothstep(430.,456.,y)*smoothstep(-490.,-468.,-y)*smoothstep(-100.,-59.,-x)*smoothstep(9.,44.,x) "+
+                "-0.82*exp(-z*z)*smoothstep(-450.,-424.,-y)); "+
+                "highp vec3 t=clamp(vec3(172.-x,y-343.,518.-y)/vec3(80.,60.,40.),0.,1.); "+
+                "t=t*t*t*(10.+t*(-15.+6.*t)); b+=n+t.x*t.y*t.z*(0.04*(x-150.)+0.028*(y-413.)+1.1-b); } "+
+                "m.y+=b/826.; float h=m.y*(826./259.); if(m.x>0.) m.y*=1.+0.56*m.x*m.x*(1.-h*h); } "+
+                "vec3 ray = uRoad * vec3(m, 1.0); float len = max(length(ray.xy), 0.0001); "+
                 "vec2 src = ray.xy * ((195.0 / 720.0) * (1.57079633 - atan(ray.z, len)) / len); "+
                 "vec2 bound = vec2(317.5,177.5) / 720.0; "+
                 "vec2 base = uRoadRaw.xy + mat2(uRoadRaw.z,-uRoadRaw.w,uRoadRaw.w,uRoadRaw.z)*d; "+

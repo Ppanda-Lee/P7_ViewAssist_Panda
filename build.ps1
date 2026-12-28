@@ -67,6 +67,7 @@ foreach ($size in $sizes.Keys) {
 }
 & "$bin\jar.exe" --create --no-manifest --no-compress --file "$work\unsigned.zip" -C "$work\stage" .
 Assert-ExitCode 'package'
+& "$PSScriptRoot/app/tools/LinkManifest.ps1" $Tools $Platform "$work\unsigned.zip" $version $versionCode
 $out="$work\P7_VA_$version-unsigned.apk"
 & "$Tools\zipalign.exe" -p 4 "$work\unsigned.zip" $out
 Assert-ExitCode 'zipalign'

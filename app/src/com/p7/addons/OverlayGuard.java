@@ -57,6 +57,21 @@ public final class OverlayGuard {
         DisplayPolicy p=signals;
         if (p!=null) p.vehicleFinish(now());
     }
+    public static int mergePassenger(Context service,boolean left,boolean right) {
+        DisplayPolicy p=signals;
+        if (p==null || serviceRef!=service) return (left?1:0) | (right?2:0);
+        boolean enabled=service.getSharedPreferences("cameraassist", Context.MODE_PRIVATE)
+                .getBoolean(PassengerSeatPopup.KEY,false);
+        return p.mergePassenger(left,right,enabled,now());
+    }
+    public static void dismissPassenger() {
+        DisplayPolicy p=signals;
+        if (p!=null) p.dismissPassenger();
+    }
+    static String passengerStatus() {
+        DisplayPolicy p=signals;
+        return p==null ? "未连接" : p.passengerStatus(now());
+    }
     public static long vehicleDelay(long normal) {
         DisplayPolicy p=signals;
         return p==null?normal:p.vehicleDelay(normal,now());
@@ -85,8 +100,12 @@ public final class OverlayGuard {
     public static void signal(String side,boolean on) {
         long t=now();
         DisplayPolicy p=signals;
-        if (p!=null && on) p.turnStarted(t);
+        if (p!=null) p.turnEvent(side,on,t);
         timing.signal(side,on,t);
+    }
+    public static int invalidTurns() {
+        DisplayPolicy p=signals;
+        return p==null ? 0 : p.invalidTurns();
     }
     public static void dequeue(String side) {
         timing.dequeue(side,now());
@@ -269,7 +288,9 @@ public final class OverlayGuard {
     }
     public static boolean allowTurn(String side) {
         DisplayPolicy p=signals;
-        return !strict || p==null || DisplayPolicy.fresh("LEFT".equals(side)?p.leftAt:p.rightAt, now());
+        boolean left="LEFT".equals(side);
+        return p==null || ((p.invalidTurns() & (left?1:2))==0
+                && (!strict || DisplayPolicy.fresh(left?p.leftAt:p.rightAt,now())));
     }
     public static java.util.regex.Pattern gearPattern() { return DisplayPolicy.STOCK_GEAR; }
     public static java.util.regex.Pattern signalPattern() { return DisplayPolicy.CURRENT_SIGNAL; }

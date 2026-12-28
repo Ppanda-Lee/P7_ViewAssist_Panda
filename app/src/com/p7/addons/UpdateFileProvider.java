@@ -43,7 +43,8 @@ public final class UpdateFileProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
         String name = uri.getLastPathSegment();
-        if (name == null || !name.matches("[A-Za-z0-9._-]+") || name.contains(".."))
+        if (!AUTHORITY.equals(uri.getAuthority()) || uri.getPathSegments().size()!=1
+                || name == null || !name.matches("[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
             throw new FileNotFoundException("bad name");
         File dir = directory(getContext());
         File file = new File(dir, name);

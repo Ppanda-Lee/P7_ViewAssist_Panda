@@ -107,7 +107,7 @@ final class AppUpdater {
             long major = Long.parseLong(m.group(1));
             long minor = Long.parseLong(m.group(2));
             long patch = Long.parseLong(m.group(3));
-            if (minor > 99 || patch > 99) return -1;
+            if (major > Integer.MAX_VALUE/10000 || minor > 99 || patch > 99) return -1;
             long code = major * 10000 + minor * 100 + patch;
             if (code <= 0 || code > Integer.MAX_VALUE) return -1;
             return (int) code;
@@ -191,16 +191,15 @@ final class AppUpdater {
                     JSONObject candidate = assets.optJSONObject(a);
                     if (candidate == null) continue;
                     String name = candidate.optString("name", "");
-                    if (apkName.equals(name) || name.endsWith(".apk")) {
+                    if (apkName.equals(name)) {
                         chosen = candidate;
-                        if (apkName.equals(name)) break;
+                        break;
                     }
                 }
             }
             if (chosen == null) continue;
             String url = chosen.optString("browser_download_url", "");
-            if (!url.startsWith("https://github.com/" + REPO + "/releases/download/"))
-                continue;
+            if (!validAsset(tag,apkName,url)) continue;
             String digest = chosen.optString("digest", "");
             if (digest.startsWith("sha256:")) digest = digest.substring("sha256:".length());
             digest = digest.trim().toLowerCase(Locale.ROOT);
@@ -214,34 +213,50 @@ final class AppUpdater {
         return best;
     }
 
-    /**
-     * Download the release APK. In mirror mode a mirror failure automatically
-     * falls back to the original GitHub release URL (and vice versa: a mirror
-     * response with a bad digest is discarded before trying the next source).
-     */
-    static Download download(Release r, boolean preferMirror, File dir, Progress progress)
+    // Only the tagged application APK may be offered, never another test asset.
+    static boolean validAsset(String tag,String name,String url) {
+        return versionCode(tag)>0 && tag.equals(tag.trim()) && ("P7_VA_"+tag+".apk").equals(name)
+                && ("https://github.com/"+REPO+"/releases/download/"+tag+"/"+name).equals(url);
+    }
+
+    static String cacheName(Release release) { return release.sha256+"-"+release.apkName; }
+
+    static synchronized Download download(Release r, boolean preferMirror, File dir, Progress progress)
             throws IOException {
+        if (!validAsset(r.tag,r.apkName,r.apkUrl) || !isSha256(r.sha256)
+                || r.apkSize<=0 || r.apkSize>MAX_APK) throw new IOException("更新包信息不匹配");
         if (dir == null || (!dir.isDirectory() && !dir.mkdirs()))
             throw new IOException("无法创建更新缓存目录");
-        File dest = new File(dir, r.apkName);
+        // Never stream into a path that the installer may already be reading.
+        File dest = new File(dir, cacheName(r));
+        if (stagedMatches(dest,r,r.sha256)) return new Download(dest,preferMirror);
+        File part = File.createTempFile("p7-", ".part", dir);
+        try {
+            boolean mirror = fetchApk(r,preferMirror,part,progress);
+            if (!part.renameTo(dest)) throw new IOException("无法保存已校验的安装包");
+            return new Download(dest,mirror);
+        } finally {
+            deleteQuietly(part);
+        }
+    }
+
+    private static boolean fetchApk(Release r,boolean preferMirror,File dest,Progress progress)
+            throws IOException {
         String mirrorError = null;
         if (preferMirror) {
             try {
-                if (stagedMatches(dest, r, r.sha256)) return new Download(dest, true);
                 downloadOne(downloadUrl(r, true), dest, r.apkSize, progress);
                 verifyFile(dest, r, r.sha256);
-                return new Download(dest, true);
+                return true;
             } catch (Exception failure) {
                 mirrorError = failure.getMessage();
                 deleteQuietly(dest);
             }
-        } else if (stagedMatches(dest, r, r.sha256)) {
-            return new Download(dest, false);
         }
         try {
             downloadOne(downloadUrl(r, false), dest, r.apkSize, progress);
             verifyFile(dest, r, r.sha256);
-            return new Download(dest, false);
+            return false;
         } catch (Exception direct) {
             deleteQuietly(dest);
             if (mirrorError != null) {
@@ -277,7 +292,7 @@ final class AppUpdater {
             int code = c.getResponseCode();
             if (code != 200) throw new IOException("HTTP " + code);
             long total = c.getContentLengthLong();
-            if (total > MAX_APK) throw new IOException("文件过大");
+            if (total > 0 && total != expectedSize) throw new IOException("文件大小不符");
             in = c.getInputStream();
             out = new FileOutputStream(dest);
             byte[] buf = new byte[16384];
@@ -285,7 +300,7 @@ final class AppUpdater {
             int n;
             while ((n = in.read(buf)) > 0) {
                 done += n;
-                if (done > MAX_APK) throw new IOException("文件过大");
+                if (done > expectedSize) throw new IOException("文件大小不符");
                 out.write(buf, 0, n);
                 if (progress != null) progress.onBytes(done, total > 0 ? total : expectedSize);
             }
@@ -300,6 +315,8 @@ final class AppUpdater {
     }
 
     static void verifyInstalledPackage(Context context, File apk, Release r) throws Exception {
+        verifyFile(apk,r,r.sha256);
+        if (r.versionCode<=ReleaseInfo.VERSION_CODE) throw new IOException("更新版本必须高于当前版本");
         PackageManager pm = context.getPackageManager();
         PackageInfo info = pm.getPackageArchiveInfo(apk.getAbsolutePath(),
                 PackageManager.GET_SIGNING_CERTIFICATES);

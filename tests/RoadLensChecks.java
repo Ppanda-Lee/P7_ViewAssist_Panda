@@ -41,18 +41,75 @@ class RoadLensChecks {
         System.out.printf(Locale.ROOT,"Right garage edge: %d common samples, peak chord error %.2f -> %.2f px%n",n,raw,rect);
         check(rect<raw && rect<3,"parking line regression");
     }
+    // Check the source coordinate before either the shader or CPU clamps it.
+    // A uniform-colour quadrant alone cannot reveal repeated edge pixels.
+    static void checkFootprint(RoadLens l) {
+        for (int i=0;i<=512;i++) {
+            double t=i/256.-1;
+            for (int edge=0;edge<4;edge++) {
+                double u=.5*(edge<2?t:edge==2?1:-1);
+                double v=.315*(edge>=2?t:edge==0?1:-1);
+                float[] m=l.rays;
+                double x=m[0]*u+m[3]*v+m[6], y=m[1]*u+m[4]*v+m[7], z=m[2]*u+m[5]*v+m[8];
+                double d=Math.hypot(x,y), k=d<1e-7?RoadLens.F:RoadLens.F*Math.atan2(d,z)/d;
+                check(Math.abs(x*k)<317.5 && Math.abs(y*k)<177.5,"projected edge clamp");
+                check(Math.abs(l.rawX+l.rc*u+l.rs*v)<317.5 && Math.abs(l.rawY-l.rs*u+l.rc*v)<177.5,"raw edge clamp");
+            }
+        }
+    }
+
+    static void continuity(boolean left, ViewProfile p) {
+        RoadLens lens=RoadLens.forView(p,left);
+        float[] reference=left
+            ? new float[]{1.198088f,-.5954663f,1.1153705f,.8398724f,1.454413f,.7039786f,-.67309725f,.030305728f,.73893297f}
+            : new float[]{.90197974f,.5856458f,-1.1357237f,-.40465936f,1.4495242f,.42608356f,.7749264f,.030764377f,.6313023f};
+        for(int i=0;i<9;i++) check(Math.abs(lens.rays[i]-reference[i])<1e-6,"default ray changed");
+        checkFootprint(lens);
+        check(RoadLens.forView(p.asCustom(),left)==lens,"custom lost cached geometry");
+        check(RoadLens.forView(p,!left)!=lens,"cross-side cache");
+        check(RoadLens.forView(ViewProfile.preset(5,left),left)==null,"unexpected projection");
+        for(int percent=-1;percent<=100;percent++) {
+            ViewProfile q=new ViewProfile(4,p.x,p.y,p.rotation,p.span,percent,true);
+            check(RoadLens.forView(q,left)==lens,"strength must only affect blend");
+            check(java.util.Arrays.equals(new RoadLens(q,left).rays,lens.rays),"cold custom projection");
+        }
+        ViewProfile moved=ViewGesture.adjust(p,true,16./826,1);
+        RoadLens after=RoadLens.forView(moved,left);
+        check(after!=lens && Math.abs(after.rays[3]-lens.rays[3])<.12,"lost shear while dragging");
+        RoadLens max=RoadLens.forView(new ViewProfile(4,p.x,p.y,p.rotation,520,100,true),left);
+        check(max.span>=p.span && max.span<520,"fit widened view only at edge");
+        checkFootprint(max);
+    }
+
+    static void pixelCentres() {
+        int[] raw=new int[1280*720];
+        for(int y=360;y<720;y++) for(int x=0;x<1280;x++)
+            raw[y*1280+x]=0xff000000 | ((x&1)*255<<16) | ((y&1)*255<<8) | (x<640?21:98);
+        for(boolean left:new boolean[]{true,false}) for(boolean mirror:new boolean[]{true,false})
+        for(boolean road:new boolean[]{true,false}) for(int strength:new int[]{0,120,240}) {
+            ViewProfile p=new ViewProfile(4,0,0,0,300,100,road).forDisplay(strength);
+            SideView v=new SideView(p,left,826,518);
+            if(road && left && strength>0) continue; // the left projection has a calibrated crop offset
+            int mid=v.sample(raw,left,mirror,strength,.5,.5);
+            check(mid==(0xff808000|(left?21:98)),"four-tap centre mismatch: "+Integer.toHexString(mid));
+            if(strength==0) {
+                double x=.5+(mirror?-1:1)*.5/300;
+                double y=.5+.5/300*826/518;
+                check(v.sample(raw,left,mirror,0,x,y)==(0xff000000|(left?21:98)),"exact pixel centre");
+            }
+        }
+    }
     public static void main(String[] args) {
+        pixelCentres();
         garage();
         int[] colors=new int[1280*720];
         for(int i=360*1280;i<colors.length;i++) colors[i]=i%1280<640?0xff205588:0xffdd7722;
         for(boolean left:new boolean[]{true,false}) {
             ViewProfile p=ViewProfile.preset(6,left);
-            // Ce2.1.8: only the left ROAD preset is widened to span420 and
-            // receives the 17-degree vertical-line correction.  The accepted
-            // right ROAD view keeps its original span305 and ray matrix.
+            continuity(left,p);
             check(p.span==(left?420:305),"left-only default span");
-            check(p.x==(left?-150:173),"left-only horizontal framing");
-            check(new RoadLens(p,left).span==(left?420f:305f),"left-only fit bypass");
+            check(p.x==(left?-144:173),"left-only horizontal framing");
+            check(new RoadLens(p,left).span==(left?420f:305f),"default framing");
             SideView off=new SideView(p.forDisplay(0),left,826,518);
             check(p.road && p.asCustom().road && off.road==null && p.strength(1)==240,"profile state");
             int[] ramp=new int[1280*720];
@@ -68,6 +125,7 @@ class RoadLensChecks {
                     ViewProfile q=new ViewProfile(4,x,y,rot,520,100,true);
                     SideView view=new SideView(q,left,826,518);
                     check(view.road.span>0 && view.road.span<=520,"invalid span");
+                    checkFootprint(view.road);
                     for(int i=0;i<=20;i++) for(int j=0;j<=12;j++) for(int k=0;k<=240;k+=60) {
                         int color=view.sample(colors,left,true,k,i/20.,j/12.);
                         check(color==(left?0xff205588:0xffdd7722),"quadrant bleed");

@@ -6,12 +6,15 @@ import com.p7.addons.WarningPlacement.Box;
 /** One draft transaction for the editor. 0/1 = primary, 2/3 = opposite
  * warning, 4/5 = hazards, 6 = shared primary. Even indices are left. */
 final class WindowDraft {
-    static final String[] MODES={"左主窗","右主窗","左灯＋右预警","右灯＋左预警","双闪"};
+    static final String[] MODES={"左打灯","右打灯","左打灯 ＋ 右侧预警","右打灯 ＋ 左侧预警","双闪"};
     private final Box[] saved=new Box[7];
     private final boolean[] changed=new boolean[7];
-    private final boolean[] wide=new boolean[2];
+    private final ViewProfile[][] crops=new ViewProfile[2][3];
+    private final ViewProfile[] main=new ViewProfile[2], warning=new ViewProfile[2];
+    private final boolean[] cropChanged=new boolean[2], mainChanged=new boolean[2];
+    private final int[] remembered=new int[2];
     private int last=-1;
-    private final boolean hasShared;
+    private boolean hasShared;
     final WindowBounds bounds;
     boolean smart,sync,modified;
     int mode;
@@ -22,7 +25,11 @@ final class WindowDraft {
         smart=p.getBoolean(WarningPlacement.SMART,false);
         for(int i=0;i<2;i++) {
             boolean left=i==0;
-            wide[i]=ProfileStore.load(p,left).wide();
+            main[i]=ProfileStore.load(p,left);
+            warning[i]=ProfileStore.warning(p,left);
+            remembered[i]=ProfileStore.remembered(p,left);
+            for(int choice=1;choice<=2;choice++) crops[i][choice]=ProfileStore.independent(p,left,choice);
+            if(warning[i]!=null) crops[i][choice(i)]=warning[i];
             saved[i]=BranchFisheyeHook.primaryPosition(p,w,h,left,false);
             saved[i+4]=BranchFisheyeHook.dualPosition(p,w,h,left);
             String k=key(i+2);
@@ -34,6 +41,52 @@ final class WindowDraft {
         return i==2||i==3 ? WarningPlacement.key(i==2) : SideView.position(i==6,i==4||i==5,i%2==0);
     }
     boolean mixed() { return mode==2||mode==3; }
+    static int sceneForWarning(boolean left) { return left?3:2; }
+    boolean independent() { return mixed() && warning[left(1)?0:1]!=null; }
+    boolean wide(int slot) { return profile(slot).wide(); }
+    boolean followsMain() { return warning[0]==null && warning[1]==null; }
+    void followMain(boolean follow) {
+        for(int i=0;i<2;i++) {
+            if(follow) {
+                if(warning[i]!=null) remembered[i]=choice(i);
+                choose(i,0);
+            } else if(warning[i]==null) {
+                int saved=remembered[i];
+                choose(i,saved==1 || saved==2 ? saved : (main[i].road?1:2));
+            }
+        }
+    }
+    int choice(int side) {
+        return warning[side]==null?0:warning[side].road?1:2;
+    }
+    void choose(int side,int option) {
+        if(option<0 || option>2 || option==choice(side)) return;
+        if(option>0 && crops[side][option]==null) {
+            int id=ViewGesture.MODES[option-1];
+            ViewProfile seed=main[side].family()==id?main[side]:ViewProfile.preset(id,side==0);
+            crops[side][option]=seed.asCustom();
+        }
+        warning[side]=crops[side][option];
+        cropChanged[side]=modified=true;
+    }
+    ViewProfile profile(int slot) {
+        int side=left(slot)?0:1;
+        return slot==1 && independent()?warning[side]:main[side];
+    }
+    void crop(int slot, ViewProfile value) {
+        if(mixed() && slot==1) { warningCrop(value); return; }
+        int side=left(slot)?0:1;
+        main[side]=value;
+        mainChanged[side]=modified=true;
+    }
+    void warningCrop(ViewProfile value) {
+        if(!mixed()) return;
+        int side=left(1)?0:1;
+        if(value==null && warning[side]==null) return;
+        warning[side]=value;
+        if(value!=null) crops[side][choice(side)]=value;
+        cropChanged[side]=modified=true;
+    }
     void toggleSync() {
         if(!sync) {
             int source=mode==4?0:mode%2;
@@ -68,20 +121,20 @@ final class WindowDraft {
     }
     Box box(int slot) {
         Box b=saved[id(slot)];
-        boolean isWide=wide[left(slot)?0:1];
+        boolean isWide=wide(slot);
         if(mixed() && slot==1) return new WarningPlacement(bounds.sw,bounds.sh,box(0),isWide,b.w).place(b.x,b.y,smart);
         return bounds.fit(b.x,b.y,b.w,isWide,left(slot),mode==4,false);
     }
     void move(int slot,int x,int y,int width) {
         int id=id(slot);
-        saved[id]=bounds.fit(x,y,width,wide[left(slot)?0:1],left(slot),mode==4,true);
+        saved[id]=bounds.fit(x,y,width,wide(slot),left(slot),mode==4,true);
         changed[id]=true;
         if(id<2 || id==6) last=id;
     }
     void reset() {
         for(int i=0;i<count();i++) {
             int id=id(i);
-            boolean l=left(i), isWide=wide[l?0:1];
+            boolean l=left(i), isWide=wide(i);
             int w=bounds.width(0,isWide,mode==4);
             saved[id]=mixed() && i==1 ? new Box(-1,-1,w,0) :
                     bounds.fit(l||id==6?SideView.MARGIN:bounds.sw-SideView.MARGIN-w,SideView.TOP,w,isWide,l,mode==4,false);
@@ -108,7 +161,21 @@ final class WindowDraft {
             else e.putInt(k+"x",b.x).putInt(k+"y",b.y);
             e.putInt(k+"w",b.w);
         }
+        if(cropChanged[0] || cropChanged[1] || mainChanged[0] || mainChanged[1]) {
+            for(int i=0;i<2;i++) if(mainChanged[i]) ProfileStore.putProfile(p,e,i==0,main[i],main[i]);
+            for(int i=0;i<2;i++) if(cropChanged[i]) {
+                ProfileStore.putIndependent(e,i==0,choice(i),crops[i]);
+                e.putInt((i==0?"sub_l":"sub_r")+"_last",choice(i)==0?remembered[i]:choice(i));
+            }
+            e.putInt(ProfileStore.REVISION,p.getInt(ProfileStore.REVISION,0)+1);
+        }
         if(last>=0) e.putInt("fisheye_last_x",saved[last].x).putInt("fisheye_last_y",saved[last].y);
         e.apply();
+        java.util.Arrays.fill(cropChanged,false);
+        java.util.Arrays.fill(mainChanged,false);
+        hasShared=p.contains(key(6)+"x");
+        java.util.Arrays.fill(changed,false);
+        last=-1;
+        modified=false;
     }
 }

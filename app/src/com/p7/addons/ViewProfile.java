@@ -2,25 +2,39 @@ package com.p7.addons;
 
 /** Coordinates use source pixels relative to the centre of a physical quadrant. */
 final class ViewProfile {
-    static final String[] NAMES = {"经典 820A", "均衡广角", "侧后变道", "近车身", "自定义", "中后视野", "后视镜视野"};
+    // Preserve historical IDs for upgrades without offering those presets again.
+    static final String[] NAMES = {"原有取景","原有取景","原有取景","原有取景","已微调","中后视野","后视镜视野"};
     static final int ROAD = 6;
     static final int CUSTOM = 4;
     static final int REAR = 5;
     static final int NEAR = 3;
+    static final int MIN_SPAN=200, MIN_ROAD_STORAGE=32, MAX_SPAN=520;
+    int family() {
+        if(road) return ROAD;
+        return preset==REAR || preset==CUSTOM ? REAR : -1;
+    }
     final int preset, x, y, rotation, span, correction;
-    final boolean road;
+    final boolean road, presetRoll;
 
     ViewProfile(int preset, int x, int y, int rotation, int span, int correction) {
         this(preset,x,y,rotation,span,correction,preset==ROAD);
     }
 
     ViewProfile(int preset, int x, int y, int rotation, int span, int correction, boolean road) {
+        this(preset,x,y,rotation,span,correction,road,preset==0 || preset==REAR);
+    }
+
+    ViewProfile(int preset,int x,int y,int rotation,int span,int correction,boolean road,boolean presetRoll) {
         this.road = road;
+        // The rear calibration has a half-tenth that the rotation slider
+        // cannot represent. Never infer it from a saved custom slider value.
+        this.presetRoll = !road && presetRoll;
         this.preset = clamp(preset, 0, NAMES.length - 1);
         this.x = clamp(x, -200, 200);
         this.y = clamp(y, -110, 110);
         this.rotation = clamp(rotation, -350, 350);
-        this.span = clamp(span, 200, 520);
+        // Preserve valid narrow edge edits when reloading either window.
+        this.span = clamp(span, road?MIN_ROAD_STORAGE:MIN_SPAN, MAX_SPAN);
         this.correction = clamp(correction, -1, 100);
     }
 
@@ -39,24 +53,29 @@ final class ViewProfile {
             // Ce2.1.8: the left rear-view mirror uses the wider lens region and
             // a left-only vertical-line correction in RoadLens.  Keep the
             // accepted right-hand view exactly as it was.
-            case ROAD: return new ViewProfile(ROAD,left?-150:173,6,(left?215:-220)+trim,left?420:305,100);
+            case ROAD: return new ViewProfile(ROAD,left?-144:173,6,(left?215:-220)+trim,left?420:305,100);
             // Trial framing for both near traffic and the adjacent lane.
             default: return new ViewProfile(1, sign*86, -14, (left ? 90 : -100)+trim, 388, -1);
         }
     }
 
     ViewProfile asCustom() {
-        return new ViewProfile(CUSTOM, x, y, rotation, span, correction,road);
+        return edited(x,y,rotation,span,correction);
+    }
+
+    ViewProfile edited(int x,int y,int rotation,int span,int correction) {
+        return new ViewProfile(CUSTOM,x,y,rotation,span,correction,road,
+                presetRoll && rotation==this.rotation);
     }
 
     boolean sameView(ViewProfile other) {
         return x==other.x && y==other.y && rotation==other.rotation &&
                 span==other.span && correction==other.correction && road==other.road
-                && wide()==other.wide();
+                && presetRoll==other.presetRoll && wide()==other.wide();
     }
 
     double degrees(boolean left) {
-        return preset == 0 || preset == REAR ? (left ? 14.65 : -16.15) : rotation / 10.0;
+        return presetRoll ? (left ? 14.65 : -16.15) : rotation / 10.0;
     }
 
     boolean wide() { return preset != 0; }

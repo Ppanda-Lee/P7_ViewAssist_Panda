@@ -63,6 +63,9 @@ public final class ParkingChecks {
         poll(2,speed("18",t),NAV,true);check(false,"R via N");
         for(int i=0;i<120;i++){drive("0");check(false,"stopped");}
         drive("11.0");drive("11");check(false,"exact threshold");
+        drive("14");
+        poll(1,speed("15",t).replace("lastEvent: ","lastEvent:\r\n"),NAV,true);
+        check(false,"split event cannot count as a second high speed");
         for(String invalid:new String[]{"NaN","Infinity","-1","999","", "11", "12x"}) {
             drive("12");check(false,"one high");
             drive(invalid);check(false,"bad or low speed "+invalid);

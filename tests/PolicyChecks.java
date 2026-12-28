@@ -155,8 +155,15 @@ public final class PolicyChecks {
         expect(conflict.canCapture(35));
         expect(!DisplayPolicy.STOCK_GEAR.matcher(event+"value=30").find());
         for(String line:new String[]{event+"value=30", event+"value=4 UNAVAILABLE",
+                event+"value=\r\n4",event+"int32Values: [\n3]",
+                "lastEvent:\nProperty=VCU_CURRENT_GEARLEV value=4",
                 event+"status=ERROR int32Values: [3]", "history: Property=VCU_CURRENT_GEARLEV value=1"})
             expect(!DisplayPolicy.CURRENT_GEAR.matcher(line).find());
+        for(String line:new String[]{event+"value=\n4",event+"int32Values:\r\n[3]"}) {
+            expect(!DisplayPolicy.CURRENT_SIGNAL.matcher(line).find());
+            expect(!DisplayPolicy.STOCK_GEAR.matcher(line).find());
+        }
+        expect(DisplayPolicy.CURRENT_GEAR.matcher("lastEvent:\tProperty=VCU_CURRENT_GEARLEV value=\t4").find());
         for(String field:new String[]{"value=0", "int32Values: [0]"}) {
             expect(!DisplayPolicy.CURRENT_GEAR.matcher(event+field).find());
             java.util.regex.Matcher stock=DisplayPolicy.STOCK_GEAR.matcher(event+field);
@@ -219,7 +226,58 @@ public final class PolicyChecks {
         expect(!p.reconnect(92000));
         System.out.println("PASS: lamp-carried gear fallback, bounded retries, silent transport recovery");
     }
+    static void reverseTurnReplay() {
+        for (boolean left:new boolean[]{true,false}) {
+            String side=left?"LEFT":"RIGHT";
+            int bit=left?1:2;
+            DisplayPolicy p=new DisplayPolicy(10);
+            p.gearSample(1,true,100);
+            p.lamp(left,true,105);
+            p.turnEvent(side,true,106);
+            expect((p.invalidTurns()&bit)==0);
+            // An unfinished OFF debounce is cancelled by R, no OFF callback.
+            p.lamp(left,false,200);
+            p.gearSample(3,false,280);
+            expect(p.invalidTurns()==3);
+            p.lamp(left,true,300);
+            p.turnEvent(side,true,310);
+            p.gearSample(4,true,390); // newer lamp query cannot outrank R
+            expect(p.reason(400,false).equals(DisplayPolicy.R));
+            p.gearSample(4,false,480);
+            p.visibility(true,false,900);
+            p.vehicleStart(1000);
+            p.gearSample(4,false,1020);
+            p.focusSample(false,true,1030);
+            p.vehicleFinish(1040);
+            expect(p.reason(1050,true).isEmpty() && p.invalidTurns()==3);
+            // A blink, a gap and a late same-side callback must not re-open.
+            p.lamp(left,false,1100);
+            p.lamp(left,true,1450);
+            p.turnEvent(side,true,1451);
+            expect(p.invalidTurns()==3);
+            p.lamp(left,false,1500);
+            p.lamp(left,false,3100);
+            p.turnEvent(side,true,3101);
+            expect(p.invalidTurns()==3);
+            for(long t=3400;t<=4600;t+=300) p.lamp(left,false,t);
+            expect(p.invalidTurns()==3);
+            p.gearSample(4,true,4800);
+            p.lamp(left,true,4801);
+            p.turnEvent(side,true,4802);
+            expect((p.invalidTurns()&bit)==0);
+            p.turnEvent(null,false,6200);
+            expect(p.invalidTurns()==3);
+            p.turnEvent("BOTH",true,6500);
+            expect(p.invalidTurns()==0);
+            p.gearSample(3,true,6600);
+            p.gearSample(1,true,6800);
+            p.turnEvent(side,true,6900);
+            expect((p.invalidTurns()&bit)==0 && p.reversePending());
+        }
+        System.out.println("PASS: R -> P cancels old turns on either side, rearm, hazard and D");
+    }
     public static void main(String[] args) {
+        reverseTurnReplay();
         recovery();
         reverseFreshness();
         reversePriority();

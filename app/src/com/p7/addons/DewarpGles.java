@@ -45,11 +45,11 @@ public final class DewarpGles {
         lighting=(fixed?4:0)|(raw?8:0)|(night?0:16)|level;
     }
     private static int revision=-1, savedLevel=-1;
-    private static Lens leftLens,rightLens;
+    private static Lens leftLens,rightLens,warningLeft,warningRight;
 
-    private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level) {
-        ViewProfile p=ProfileStore.load(prefs,left);
-        return new Lens(left,p.strength(level),p.road ? new RoadLens(p,left) : null);
+    private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level,boolean warning) {
+        ViewProfile p=ProfileStore.forSlot(prefs,left,warning);
+        return new Lens(left,p.strength(level),RoadLens.forView(p,left));
     }
 
     private DewarpGles() {
@@ -61,15 +61,17 @@ public final class DewarpGles {
      * later by the TextureView transform and does not move the lens centre.
      */
     static void configure(boolean fisheye, int level, String sideP, String sideS,
-                          android.content.SharedPreferences prefs) {
+                          android.content.SharedPreferences prefs,boolean mixed) {
         int rev=prefs.getInt(ProfileStore.REVISION,0);
         if (revision!=rev || level!=savedLevel) {
-            leftLens=lens(prefs,true,level);
-            rightLens=lens(prefs,false,level);
+            leftLens=lens(prefs,true,level,false);
+            rightLens=lens(prefs,false,level,false);
+            warningLeft=lens(prefs,true,level,true);
+            warningRight=lens(prefs,false,level,true);
             revision=rev; savedLevel=level;
         }
-        primary=fisheye ? select(sideP) : null;
-        secondary=fisheye ? select(sideS) : null;
+        primary=fisheye ? select(sideP,false) : null;
+        secondary=fisheye ? select(sideS,mixed) : null;
         int state = encode(Build.VERSION.SDK_INT, fisheye, level, sideP, sideS);
         if (state != config) {
             config = state;
@@ -78,8 +80,10 @@ public final class DewarpGles {
         }
     }
 
-    private static Lens select(String side) {
-        Lens l="LEFT".equals(side)?leftLens:"RIGHT".equals(side)?rightLens:null;
+    private static Lens select(String side,boolean warning) {
+        Lens l="LEFT".equals(side)?(warning?warningLeft:leftLens):
+                "RIGHT".equals(side)?(warning?warningRight:rightLens):null;
+
         return l!=null && (Build.VERSION.SDK_INT<33 || l.road!=null) ? l : null;
     }
 
@@ -101,7 +105,8 @@ public final class DewarpGles {
      * The values are in 720p-height-normalised units, top-down.
      */
     public static void applyUniforms(int program, String key) {
-        int loc = GLES20.glGetUniformLocation(program, "uDewarp");
+        AdaptiveGles uniforms=AdaptiveGles.forProgram(program);
+        int loc = uniforms.dewarp;
         if (loc < 0) {
             return;
         }
@@ -112,9 +117,9 @@ public final class DewarpGles {
         boolean eligible=NightTone.useShader(key,true,(state&8)!=0,lens!=null);
         int level=eligible && !AdaptiveGles.failed()?state&3:0;
         boolean daylight=(state&16)!=0;
-        AdaptiveGles.bind(program,level==0?0:AdaptiveTone.gain(level),
+        uniforms.bind(level==0?0:AdaptiveTone.gain(level),
                 level==0 || !daylight ? 0f : AdaptiveTone.dayGain(level));
-        int night=GLES20.glGetUniformLocation(program,"uNight");
+        int night=uniforms.night;
         if(night>=0) GLES20.glUniform1f(night,
                 eligible && level==0 && (state&4)!=0?1f:0f);
         if (lens==null || lens.strength<=0) {
@@ -123,9 +128,9 @@ public final class DewarpGles {
         }
         float centerX = lens.side == 1 ? CENTER_X_LEFT : CENTER_X_RIGHT;
         if (lens.road!=null) {
-            int basis=GLES20.glGetUniformLocation(program,"uRoad");
+            int basis=uniforms.road;
             RoadLens r=lens.road;
-            GLES20.glUniform4f(GLES20.glGetUniformLocation(program,"uRoadRaw"),
+            GLES20.glUniform4f(uniforms.roadRaw,
                     r.rawX/720f,r.rawY/720f,r.rc/720f,r.rs/720f);
             GLES20.glUniformMatrix3fv(basis,1,false,lens.road.rays,0);
             GLES20.glUniform4f(loc,centerX,CENTER_Y,RoadLens.APERTURE/720f,lens.strength/240f);

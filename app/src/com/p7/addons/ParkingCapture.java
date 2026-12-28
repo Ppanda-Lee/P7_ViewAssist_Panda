@@ -53,6 +53,8 @@ final class ParkingCapture {
         owner = callback;
     }
 
+    void endReview() { closeReview=null; cancel(); }
+
     void cancel() {
         MAIN.removeCallbacks(timeout);
         MAIN.removeCallbacks(expireReview);

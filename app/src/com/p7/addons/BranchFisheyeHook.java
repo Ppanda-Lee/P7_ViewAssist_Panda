@@ -58,6 +58,7 @@ public final class BranchFisheyeHook {
         int revision;
         boolean dual;
         boolean turnWithWarning;
+        boolean lastMixed;
         boolean errorLogged;
     }
 
@@ -78,7 +79,7 @@ public final class BranchFisheyeHook {
 
     static WarningPlacement warningLayout(SharedPreferences prefs, int sw, int sh, boolean warningLeft) {
         return new WarningPlacement(sw,sh,primaryPosition(prefs,sw,sh,!warningLeft),
-                ProfileStore.load(prefs,warningLeft).wide(),prefs.getInt(WarningPlacement.key(warningLeft)+"w",0));
+                ProfileStore.forSlot(prefs,warningLeft,true).wide(),prefs.getInt(WarningPlacement.key(warningLeft)+"w",0));
     }
 
     static WarningPlacement.Box primaryPosition(SharedPreferences prefs, int sw, int sh, boolean left) {
@@ -125,7 +126,7 @@ public final class BranchFisheyeHook {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             State state = stateOf(service);
             if (!prefs.getBoolean(KEY_FISHEYE_SIDE, DEFAULT_FISHEYE_SIDE)) {
-                DewarpGles.configure(false, 0, null, null, prefs);
+                DewarpGles.configure(false, 0, null, null, prefs,false);
                 restoreTouchListeners(service, state);
                 return;
             }
@@ -146,7 +147,7 @@ public final class BranchFisheyeHook {
             // Publish both lens centres at assignment time, not only on the 500ms tick.
             int level = ParkingCapture.level(prefs.getInt(KEY_DEWARP, 0));
             DewarpGles.configure(true, level, "P".equals(slot) ? side : primary,
-                    "S".equals(slot) ? side : secondary, prefs);
+                    "S".equals(slot) ? side : secondary, prefs,state.turnWithWarning);
             TextureView view = readTexture(service, state, "P".equals(slot));
             if (view == null) {
                 return;
@@ -171,7 +172,8 @@ public final class BranchFisheyeHook {
             }
             boolean mirror = prefs.getBoolean(KEY_MIRROR, DEFAULT_MIRROR);
             if (!isSide(side)) return;
-            ViewProfile profile = ProfileStore.load(prefs, "LEFT".equalsIgnoreCase(side));
+            ViewProfile profile = ProfileStore.forSlot(prefs, "LEFT".equalsIgnoreCase(side),
+                    state.turnWithWarning && "S".equals(slot));
             Matrix transform = buildMatrix(width, height, mirror, side,
                     profile.forDisplay(profile.road && !LivePreview.relayAvailable(service)?0:profile.strength(level)));
             view.setTransform(transform);
@@ -204,7 +206,9 @@ public final class BranchFisheyeHook {
 
             int revision = prefs.getInt(ProfileStore.REVISION, 0);
             boolean enabled = ParkingCapture.level(prefs.getInt(KEY_DEWARP,0))>0 && LivePreview.relayAvailable(service);
-            boolean profileChanged = state.revision != revision || enabled!=state.correctionEnabled;
+            boolean profileChanged = state.revision != revision || enabled!=state.correctionEnabled
+                    || state.lastMixed!=state.turnWithWarning;
+            state.lastMixed=state.turnWithWarning;
             state.correctionEnabled=enabled;
             state.revision = revision;
             if (!state.initialized) {
@@ -272,7 +276,7 @@ public final class BranchFisheyeHook {
             State state = stateOf(service);
             DewarpGles.configure(fisheye, level,
                     readSide(service, state, "P"),
-                    readSide(service, state, "S"), prefs);
+                    readSide(service, state, "S"), prefs,state.turnWithWarning);
             if (Build.VERSION.SDK_INT < 33) {
                 return;
             }
@@ -303,7 +307,8 @@ public final class BranchFisheyeHook {
             return;
         }
         SharedPreferences prefs = ((Context) service).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        ViewProfile profile = ProfileStore.load(prefs, "LEFT".equalsIgnoreCase(side));
+        ViewProfile profile = ProfileStore.forSlot(prefs, "LEFT".equalsIgnoreCase(side),
+                state.turnWithWarning && "S".equals(slot));
         if (profile.road) { FisheyeDewarp.clear(view); return; }
         Matrix transform = buildMatrix(width, height, mirror, side, profile);
         FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level));
@@ -324,7 +329,7 @@ public final class BranchFisheyeHook {
             return false;
         }
         try {
-            Toast.makeText(context, "鱼眼侧后开启时可直接拖动窗口调位置；关闭后可编辑画面",
+            Toast.makeText(context, "拖动窗口可移位。如需拖边改变形状，请在「画面」选择「自由布局」",
                     Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {
         }
@@ -676,6 +681,12 @@ public final class BranchFisheyeHook {
         }
     }
 
+    // DragListener and View both reference the service. A weak key alone
+    // cannot release that cycle while its State is retained in this map.
+    public static void releaseService(Object service) {
+        synchronized (STATES) { STATES.remove(service); }
+    }
+
     private static State stateOf(Object service) {
         synchronized (STATES) {
             State state = STATES.get(service);
@@ -784,7 +795,7 @@ public final class BranchFisheyeHook {
                     }
                     boolean left="LEFT".equalsIgnoreCase(side);
                     WarningPlacement.Box movedBox=new WindowBounds(metrics.widthPixels,metrics.heightPixels)
-                            .fit(startX+dx,startY+dy,dragWidth,ProfileStore.load(context.getSharedPreferences(PREFS_NAME,0),left).wide(),left,dual&&!mixed,true);
+                            .fit(startX+dx,startY+dy,dragWidth,ProfileStore.forSlot(context.getSharedPreferences(PREFS_NAME,0),left,mixed && "S".equals(slot)).wide(),left,dual&&!mixed,true);
                     int x=movedBox.x, y=movedBox.y;
                     if (mixed && "S".equals(slot)) {
                         SharedPreferences prefs=context.getSharedPreferences(PREFS_NAME,0);

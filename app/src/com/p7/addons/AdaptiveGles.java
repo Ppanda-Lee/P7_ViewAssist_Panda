@@ -14,6 +14,7 @@ public final class AdaptiveGles {
     private static volatile long lastPass;
     private final EGLContext context=EGL14.eglGetCurrentContext();
     private final int program, stage, strength, day, grid;
+    final int dewarp, night, road, roadRaw;
     private final int[] images=new int[2], framebuffer=new int[1];
     private int previous;
     private long time;
@@ -21,6 +22,10 @@ public final class AdaptiveGles {
 
     private AdaptiveGles(int id) {
         program=id;
+        dewarp=glGetUniformLocation(id,"uDewarp");
+        night=glGetUniformLocation(id,"uNight");
+        road=glGetUniformLocation(id,"uRoad");
+        roadRaw=glGetUniformLocation(id,"uRoadRaw");
         stage=glGetUniformLocation(id,"uStage");
         strength=glGetUniformLocation(id,"uQuality");
         day=glGetUniformLocation(id,"uDay");
@@ -35,20 +40,24 @@ public final class AdaptiveGles {
         return t==0?"等待首次分区处理":"上次分区处理距今 "+((SystemClock.elapsedRealtime()-t)/1000)+" 秒";
     }
 
-    static void bind(int program, float amount, float dayAmount) {
+    static AdaptiveGles forProgram(int program) {
         AdaptiveGles s=LOCAL.get();
         if(s==null || s.program!=program || !s.context.equals(EGL14.eglGetCurrentContext())) {
             release();
             LOCAL.set(s=new AdaptiveGles(program));
         }
-        if(s.grid<0) return; // classic program
+        return s;
+    }
+
+    void bind(float amount, float dayAmount) {
+        if(grid<0) return; // classic program
         // Different sampler types may never alias the OES camera unit.
-        glUniform1i(s.grid,1);
-        glUniform1f(s.stage,0);
-        glUniform1f(s.strength,0);
-        if(s.day>=0) glUniform1f(s.day,failed?0:dayAmount);
-        s.gain=failed?0:amount;
-        if(s.gain==0) s.time=0;
+        glUniform1i(grid,1);
+        glUniform1f(stage,0);
+        glUniform1f(strength,0);
+        if(day>=0) glUniform1f(day,failed?0:dayAmount);
+        gain=failed?0:amount;
+        if(gain==0) time=0;
     }
 
     private void allocate() {

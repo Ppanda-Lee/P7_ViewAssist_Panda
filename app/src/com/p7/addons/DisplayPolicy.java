@@ -14,16 +14,20 @@ final class DisplayPolicy {
     final long start;
     private volatile long confirmExitAt;
     private final ParkingGuard parking = new ParkingGuard();
-    private boolean factoryInReply, gotGear, gotFocus;
+    private final PassengerSeatPopup passenger = new PassengerSeatPopup();
+    private int passengerGear;
+    private long passengerPollAt;
+    private boolean factoryInReply, gotGear, gotVehicleGear, gotFocus;
     private long waitingForGearAt, gearWaitDeadline, vehicleStartedAt;
     private boolean lampGearDecoded, gearWaitExpired;
     private long reconnectAfter;
 
     // The lamp grep also returns metadata and history for GEARLEV. Only a
     // current event can release a reverse hold. Handle both dump encodings.
-    private static final String EVENT="lastEvent:\\s*Property=";
+    // Whitespace inside a field must not consume a new dump record.
+    static final String EVENT="lastEvent:[ \\t]*Property=";
     private static final String FIELD="\\b(?![^\\r\\n]*\\b(?:UNAVAILABLE|ERROR)\\b)[^\\r\\n]*?"
-            + "(?:\\bvalue=\\s*|\\bint32Values:\\s*\\[\\s*)";
+            + "(?:\\bvalue=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)";
     private static final String END="(?=[\\s,}\\]]|$)";
     static final Pattern CURRENT_GEAR = Pattern.compile(EVENT+"VCU_CURRENT_GEARLEV"+FIELD+"([1-4])"+END);
     // The stock overlay keys BSD/DOW suppression off snapshot.gearLevel. It
@@ -62,12 +66,13 @@ final class DisplayPolicy {
 
     synchronized void vehicleStart(long now) {
         vehicleStartedAt=now;
-        gotGear=gotFocus=factoryInReply=false;
+        gotGear=gotVehicleGear=gotFocus=factoryInReply=false;
         parking.start();
         vehiclePoll.start();
     }
 
     synchronized void vehicleReply(String reply, long now) {
+        passenger.observeDump(reply,now);
         vehiclePoll.reply(reply);
         parking.reply(reply,now);
         // The stock parser stops at the first focused window. In split
@@ -96,7 +101,26 @@ final class DisplayPolicy {
                 && confirmExitAt==0
                 && resumeAt==0 && waitingForGearAt==0;
         parking.finish(vehicleStartedAt,now,g,clear);
+        if (!parking.armed() && g==1) {
+            leavingReverse=false;
+            reverseHeld=0;
+        }
+        // Lamp replies may release the turn guard. They must never qualify a
+        // cached vehicle gear as part of the current occupancy snapshot.
+        passengerGear=gotVehicleGear && gotFocus && now-vehicleStartedAt<=FRESH_MS ? gear : 0;
+        passengerPollAt=now;
     }
+
+    synchronized int mergePassenger(boolean left, boolean right, boolean enabled, long now) {
+        int confirmed=fresh(passengerPollAt,now) ? passengerGear : 0;
+        if (confirmed==4 && (gear!=4 || !fresh(gearAt,now)
+                || (fresh(lampGearAt,now) && lampGear!=4) || !reason(now,true).isEmpty()))
+            confirmed=0;
+        return passenger.merge(left,right,confirmed,enabled,now);
+    }
+
+    synchronized void dismissPassenger() { passenger.dismiss(); }
+    synchronized String passengerStatus(long now) { return passenger.status(now); }
 
     synchronized long vehicleDelay(long original,long now) {
         boolean missing=waitingForGearAt!=0 || !gotFocus || parking.needsWindow()
@@ -122,7 +146,7 @@ final class DisplayPolicy {
     }
 
     synchronized boolean reversePending() { return parking.armed(); }
-    synchronized void resumeReverse(long now) { parking.arm(now); }
+    synchronized void resumeReverse(long now) { enterReverse(now); }
 
     synchronized int effectiveGear(long now) {
         int g=gear>=1 && gear<=4 && fresh(gearAt,now)?gear:-1;
@@ -168,6 +192,39 @@ final class DisplayPolicy {
     final Poll lampPoll = new Poll(), vehiclePoll = new Poll();
     private int sampled, active;
     private boolean verifiedOff;
+    // The monitor cancels its pending OFF timer on R. Invalidate the service's
+    // cached TURN bits even when that timer never delivers the falling edge.
+    private int invalidTurns, reverseHeld, levels;
+    private final long[] darkSince = new long[2];
+    private boolean leavingReverse;
+
+    private void enterReverse(long now) {
+        parking.arm(now);
+        invalidTurns=3;
+        reverseHeld|=levels;
+        leavingReverse=true;
+    }
+
+    synchronized void turnEvent(String side, boolean on, long now) {
+        if (!on) {
+            invalidTurns=3;
+            return;
+        }
+        int mask="LEFT".equals(side)?1:"RIGHT".equals(side)?2:"BOTH".equals(side)?3:0;
+        int g=effectiveGear(now);
+        if (g==3) reverseHeld|=mask;
+        // D can receive a new turn while the independent speed guard still
+        // holds the camera. A fresh P turn is allowed after verified darkness.
+        if (g==1 || g==2) reverseHeld&=~mask;
+        if (g==3 || (reverseHeld&mask)!=0) {
+            invalidTurns=3;
+            return;
+        }
+        invalidTurns=3 & ~mask;
+        turnStarted(now);
+    }
+
+    synchronized int invalidTurns() { return invalidTurns; }
 
     synchronized void startLamps() {
         lampGearDecoded=false;
@@ -175,13 +232,22 @@ final class DisplayPolicy {
         lampPoll.start();
     }
 
-    void lamp(boolean left, boolean on, long now) {
+    synchronized void lamp(boolean left, boolean on, long now) {
         int bit = left ? 1 : 2;
+        int index=left?0:1;
+        long previous=left?leftAt:rightAt;
         sampled |= bit;
         if (left) leftAt=now; else rightAt=now;
         if (on) {
+            levels|=bit;
+            darkSince[index]=0;
+            if (effectiveGear(now)==3) reverseHeld|=bit;
             active |= bit;
             verifiedOff = false;
+        } else {
+            levels&=~bit;
+            if (darkSince[index]==0 || now-previous>GEAR_WAIT_MS) darkSince[index]=now;
+            if (now-darkSince[index]>=1200) reverseHeld&=~bit;
         }
     }
 
@@ -208,11 +274,17 @@ final class DisplayPolicy {
             gearWaitExpired=false;
         }
         gotGear=true;
-        if (value==3) parking.arm(now);
+        if (value==3) enterReverse(now);
+        else if (value==4 && leavingReverse) {
+            invalidTurns=3;
+            reverseHeld|=levels;
+            leavingReverse=false;
+        }
         int previous = fromLamps ? lampGear : gear;
         if (previous == 3 && value != 3) confirmExitAt=now+350;
         if (fromLamps) { lampGear=value; lampGearAt=now; }
         else {
+            gotVehicleGear=true;
             gear=value; gearAt=now;
             // Missing lamp data must never release R on a timer alone.
             if (lampGear==3 && value!=3 && vehicleStartedAt>lampGearAt && !fresh(lampGearAt,now)) {
