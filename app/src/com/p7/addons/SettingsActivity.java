@@ -153,8 +153,10 @@ public final class SettingsActivity extends Activity {
     private TextView updateHeadline, updateSub, updateStatus, updateNotesTitle, updateNotes;
     private TextView updateProgressText, updateSourceHint;
     private ProgressBar updateProgressBar;
-    private Button updateAction, updateInstall, updateDelete, updateMirrorButton, updateDirectButton;
-    private LinearLayout updateProgressBox, updateReadyRow, updateSourceRow;
+    private Button updateAction, updateMirrorButton, updateDirectButton, adbInstall;
+    private TextView moreInstall, moreSource, moreVerify, verifyDetails;
+    private LinearLayout updateProgressBox, installOptions, sourceOptions, adbConfirm;
+    private boolean installExpanded, sourceExpanded, verifyExpanded;
     private final Button[] sideMode=new Button[2];
     private final TextView[] viewSummary=new TextView[2], viewAction=new TextView[2];
     private View permissionCard, lockRow;
@@ -233,6 +235,11 @@ public final class SettingsActivity extends Activity {
         setTheme(nightMode ? android.R.style.Theme_Material_NoActionBar
                 : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null) {
+            File cache = UpdateFileProvider.directory(getApplicationContext());
+            new Thread(() -> AppUpdater.clearInstalledUpdates(cache, ReleaseInfo.VERSION_CODE),
+                    "P7UpdateCleanup").start();
+        }
         if (savedInstanceState != null) {
             currentTab = SettingsLayout.validTab(savedInstanceState.getInt(STATE_TAB, 0));
             pictureExpanded = savedInstanceState.getBoolean(STATE_PICTURE);
@@ -283,9 +290,12 @@ public final class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if(updateState==UPDATE_READY && (openedSettings || openedInstaller)) {
-            installStatus(openedSettings?(UpdateInstaller.allowed(this)?"授权成功，请点击安装更新。":"未获得安装权限，可改用其他方式。")
-                    :"已返回更新页。如未完成安装，可重试或换用其他方式。");
-            openedSettings=openedInstaller=false;
+            boolean granted = openedSettings && UpdateInstaller.allowed(this);
+            openedSettings = openedInstaller = false;
+            installExpanded = !granted;
+            installStatus(granted ? "已授权，请点「立即安装」。"
+                    : UpdateInstaller.allowed(this) ? "若未完成安装，可重试或换用其他方式。"
+                    : "未获得安装权限，可改用下方其他方式。");
         }
         if (themeWatcher==null) themeWatcher=new NightMode.Watcher(this, () -> {
             if (pollerRunning && !isFinishing()) maybeRecreateForNightMode();
@@ -842,8 +852,9 @@ public final class SettingsActivity extends Activity {
         updateHeadline=updateSub=updateStatus=updateNotesTitle=updateNotes=null;
         updateProgressText=updateSourceHint=null;
         updateProgressBar=null;
-        updateAction=updateInstall=updateDelete=updateMirrorButton=updateDirectButton=null;
-        updateProgressBox=updateReadyRow=updateSourceRow=installOptions=null;
+        updateAction=updateMirrorButton=updateDirectButton=adbInstall=null;
+        updateProgressBox=installOptions=sourceOptions=adbConfirm=null;
+        moreInstall=moreSource=moreVerify=verifyDetails=null;
         java.util.Arrays.fill(viewSummary,null);
         java.util.Arrays.fill(sideMode,null);
         java.util.Arrays.fill(viewAction,null);
@@ -3546,7 +3557,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 取消安装前的「去授权」弹窗。系统授权、重试和操作结果都在软件更新页显示。\n\n"
+        String notes="• 更新页只显示当前步骤。点「立即安装」后若无法授权，可展开「更多安装方式」。\n\n"
                 + "• 可以选择本机 ADB 为本应用开启安装权限，或使用鹏友助手安装。仍需确认安装。\n\n"
                 + "• 也可将校验通过的 APK 保存到 Download，手动打开安装。保留原有影像和窗口设置。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
@@ -3596,38 +3607,45 @@ public final class SettingsActivity extends Activity {
         updateProgressBox.addView(updateProgressText);
         card.addView(updateProgressBox);
 
-        updateReadyRow = new LinearLayout(this);
-        updateReadyRow.setOrientation(LinearLayout.HORIZONTAL);
-        updateReadyRow.setPadding(0, dp(12), 0, dp(4));
-        updateInstall = makeButton("安装更新", true);
-        updateInstall.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
-        updateInstall.setOnClickListener(v -> requestUpdateInstall());
-        updateDelete = makeButton("删除安装包", false);
-        updateDelete.setTextSize(TypedValue.COMPLEX_UNIT_PX, layout.actionSize);
-        updateDelete.setOnClickListener(v -> deleteReadyUpdate());
-        LinearLayout.LayoutParams installLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
-        installLp.rightMargin = dp(6);
-        updateReadyRow.addView(updateInstall, installLp);
-        LinearLayout.LayoutParams deleteLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
-        deleteLp.leftMargin = dp(6);
-        updateReadyRow.addView(updateDelete, deleteLp);
-        card.addView(updateReadyRow);
-        installOptions=new LinearLayout(this);
-        installOptions.setOrientation(LinearLayout.VERTICAL);
+        moreInstall = updateLink(() -> {
+            installExpanded = !installExpanded;
+            adbConfirm.setVisibility(View.GONE);
+            renderUpdatePanel();
+        });
+        card.addView(moreInstall);
+        installOptions = vertical();
         card.addView(installOptions);
-        Button adb=makeButton("本机 ADB 授权并安装",false);
-        adb.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.ADB));
-        installOptions.addView(adb,-1,dp(52));
-        LinearLayout alternatives=new LinearLayout(this);
-        alternatives.setPadding(0,dp(8),0,0);
-        Button helper=makeButton("鹏友助手安装",false);
-        helper.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.HELPER));
-        alternatives.addView(helper,new LinearLayout.LayoutParams(installLp));
-        Button save=makeButton("保存到下载",false);
-        save.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.SAVE));
-        alternatives.addView(save,new LinearLayout.LayoutParams(deleteLp));
-        installOptions.addView(alternatives);
-
+        adbInstall = topAction("本机 ADB 授权并安装");
+        adbInstall.setOnClickListener(v -> {
+            adbInstall.setVisibility(View.GONE);
+            adbConfirm.setVisibility(View.VISIBLE);
+        });
+        installOptions.addView(adbInstall,-1,dp(52));
+        adbConfirm = vertical();
+        adbConfirm.setVisibility(View.GONE);
+        TextView consent = settingText("允许本机 ADB 为 P7 全视影像开启「安装未知应用」权限？权限会保留，安装仍需手动确认。",
+                layout.bodySize,cText,false);
+        consent.setPadding(0,dp(8),0,dp(12));
+        adbConfirm.addView(consent);
+        adbConfirm.addView(updatePair("确认授权", () -> requestUpdateInstall(UpdateInstaller.ADB),
+                "取消", () -> {
+                    adbConfirm.setVisibility(View.GONE);
+                    renderUpdatePanel();
+                }));
+        installOptions.addView(adbConfirm);
+        installOptions.addView(updatePair("鹏友助手安装", () -> requestUpdateInstall(UpdateInstaller.HELPER),
+                "保存到下载", () -> requestUpdateInstall(UpdateInstaller.SAVE)));
+        installOptions.addView(updatePair("重新检查", this::checkForUpdates,
+                "删除安装包", this::deleteReadyUpdate));
+        moreVerify = updateLink(() -> {
+            verifyExpanded = !verifyExpanded;
+            renderUpdatePanel();
+        });
+        card.addView(moreVerify);
+        verifyDetails = settingText("",layout.detailSize,cSub,false);
+        verifyDetails.setPadding(0,0,0,dp(12));
+        verifyDetails.setTextIsSelectable(true);
+        card.addView(verifyDetails);
 
         updateNotesTitle = settingText("", layout.bodySize, cText, true);
         updateNotesTitle.setPadding(0, dp(14), 0, dp(2));
@@ -3638,8 +3656,12 @@ public final class SettingsActivity extends Activity {
         updateNotes.setPadding(0, 0, 0, dp(12));
         card.addView(updateNotes);
 
-        addCardDivider(card);
-        LinearLayout source = new LinearLayout(this);
+        moreSource = updateLink(() -> {
+            sourceExpanded = !sourceExpanded;
+            renderUpdatePanel();
+        });
+        card.addView(moreSource);
+        LinearLayout source = sourceOptions = new LinearLayout(this);
         source.setOrientation(layout.singleColumn ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         source.setGravity(Gravity.CENTER_VERTICAL);
         source.setPadding(0,dp(12),0,dp(12));
@@ -3650,7 +3672,7 @@ public final class SettingsActivity extends Activity {
         sourceLabels.addView(updateSourceHint);
         source.addView(sourceLabels, layout.singleColumn ? new LinearLayout.LayoutParams(-1,-2)
                 : new LinearLayout.LayoutParams(0,-2,1f));
-        updateSourceRow = new LinearLayout(this);
+        LinearLayout updateSourceRow = new LinearLayout(this);
         updateSourceRow.setOrientation(LinearLayout.HORIZONTAL);
         updateSourceRow.setPadding(5,5,5,5);
         updateSourceRow.setBackground(rounded(cSurfaceAlt,0,14));
@@ -3669,6 +3691,38 @@ public final class SettingsActivity extends Activity {
         renderUpdatePanel();
     }
 
+    private TextView updateLink(Runnable action) {
+        TextView link = settingText("",layout.bodySize,cSub,false);
+        link.setGravity(Gravity.CENTER_VERTICAL);
+        link.setMinHeight(dp(48));
+        link.setOnClickListener(v -> action.run());
+        return link;
+    }
+
+    private static void setDisclosure(TextView link, String label, boolean expanded) {
+        link.setText(label + (expanded ? "  ﹀" : "  ›"));
+        link.setContentDescription(label + (expanded ? "，已展开" : "，已收起"));
+    }
+
+    private LinearLayout updatePair(String first, Runnable left, String second, Runnable right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(6), 0, dp(4));
+        Button a = topAction(first), b = topAction(second);
+        a.setOnClickListener(v -> left.run());
+        b.setOnClickListener(v -> right.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,dp(52),1f);
+        lp.rightMargin = dp(8);
+        row.addView(a,lp);
+        row.addView(b,new LinearLayout.LayoutParams(0,dp(52),1f));
+        return row;
+    }
+
+    private void resetInstallPanel() {
+        openedInstaller = openedSettings = installExpanded = verifyExpanded = sourceExpanded = false;
+        installMessage = "";
+        if (adbConfirm != null) adbConfirm.setVisibility(View.GONE);
+    }
+
     private void setUpdateSource(boolean mirror) {
         if (updateBusy) return;
         prefs.edit().putBoolean(AppUpdater.KEY_MIRROR, mirror).apply();
@@ -3678,7 +3732,9 @@ public final class SettingsActivity extends Activity {
 
     private void onUpdateAction() {
         if (updateBusy) return;
-        if (updateState == UPDATE_AVAILABLE
+        if (updateState == UPDATE_READY) {
+            requestUpdateInstall(UpdateInstaller.SYSTEM);
+        } else if (updateState == UPDATE_AVAILABLE
                 || (updateState == UPDATE_ERROR && updateErrorIsDownload)) {
             if (updateLatest != null) downloadUpdate(updateLatest);
         } else {
@@ -3689,7 +3745,7 @@ public final class SettingsActivity extends Activity {
     private void checkForUpdates() {
         if (updateBusy) return;
         updateBusy = true;
-        installMessage=""; openedInstaller=openedSettings=false;
+        resetInstallPanel();
         updateState = UPDATE_CHECKING;
         updateError = "";
         updateErrorIsDownload = false;
@@ -3735,6 +3791,7 @@ public final class SettingsActivity extends Activity {
     private void downloadUpdate(final AppUpdater.Release release) {
         if (updateBusy || release == null) return;
         updateBusy = true;
+        resetInstallPanel();
         updateState = UPDATE_DOWNLOADING;
         updateError = "";
         updateErrorIsDownload = false;
@@ -3812,57 +3869,54 @@ public final class SettingsActivity extends Activity {
         updateProgressBox.setVisibility(View.GONE);
         updateProgressBar.setIndeterminate(false);
         updateProgressBar.setProgress(0);
-        updateReadyRow.setVisibility(View.GONE);
-        installOptions.setVisibility(View.GONE);
-        updateNotesTitle.setVisibility(View.GONE);
-        updateNotes.setVisibility(View.GONE);
-        updateAction.setText("检查更新");
+        boolean ready = updateState == UPDATE_READY && hasRelease && updateDownload != null;
+        boolean alternatives = ready && !updateBusy;
+        boolean settings = !ready && !updateBusy;
+        moreInstall.setVisibility(alternatives ? View.VISIBLE : View.GONE);
+        setDisclosure(moreInstall,"更多安装方式",installExpanded);
+        installOptions.setVisibility(alternatives && installExpanded ? View.VISIBLE : View.GONE);
+        moreVerify.setVisibility(ready && !updateBusy ? View.VISIBLE : View.GONE);
+        setDisclosure(moreVerify,"校验详情",verifyExpanded);
+        verifyDetails.setVisibility(ready && !updateBusy && verifyExpanded ? View.VISIBLE : View.GONE);
+        moreSource.setVisibility(settings ? View.VISIBLE : View.GONE);
+        setDisclosure(moreSource,"更多设置",sourceExpanded);
+        sourceOptions.setVisibility(settings && sourceExpanded ? View.VISIBLE : View.GONE);
+        updateAction.setVisibility(updateBusy ? View.GONE : View.VISIBLE);
         updateAction.setEnabled(!updateBusy);
+        updateAction.setText("检查更新");
+        boolean showNotes = hasRelease && !updateBusy && (updateState == UPDATE_AVAILABLE
+                || updateState == UPDATE_UP_TO_DATE || (updateState == UPDATE_ERROR && updateErrorIsDownload));
+        updateNotesTitle.setVisibility(showNotes ? View.VISIBLE : View.GONE);
+        updateNotes.setVisibility(showNotes ? View.VISIBLE : View.GONE);
+        if (showNotes) {
+            updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
+            String notes = AppUpdater.readableNotes(updateLatest.notes)
+                    .replaceAll("(?i)\\s*·\\s*versionCode\\s*[:=]?\\s*\\d+", "")
+                    .replaceAll("(?im)^\\s*APK SHA-256\\s*[:：]?\\s*[0-9a-f]{64}\\s*$", "").trim();
+            updateNotes.setText(notes.isEmpty() ? "本版本未附更新说明" : notes);
+        }
+        if (hasRelease && updateLatest.versionCode > currentCode && updateState != UPDATE_CHECKING)
+            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  " + updateLatest.tag);
 
         if (updateState == UPDATE_CHECKING) {
             updateHeadline.setText("正在检查更新");
-            updateAction.setText("检查中…");
-            updateAction.setEnabled(false);
-            updateStatus.setText("正在通过 " + (mirror ? "gh-proxy.org 镜像优先" : "GitHub 直连")
-                    + " 读取 GitHub Releases…");
+            updateStatus.setVisibility(View.GONE);
             updateProgressBox.setVisibility(View.VISIBLE);
             updateProgressBar.setIndeterminate(true);
             updateProgressText.setText("可切换到其他页面，检查会继续进行");
         } else if (updateState == UPDATE_UP_TO_DATE && hasRelease) {
             updateHeadline.setText("已是最新版本");
-            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  ·  versionCode " + currentCode
-                    + "  ·  最新 " + updateLatest.tag);
-            updateStatus.setText("已检查：GitHub Releases 的最新版本是 " + updateLatest.tag
-                    + "（versionCode " + updateLatest.versionCode + "）"
-                    + (updateLatest.prerelease ? "，测试版" : ""));
+            updateStatus.setVisibility(View.GONE);
             updateAction.setText("重新检查");
-            updateNotesTitle.setText("版本说明 · " + updateLatest.tag);
-            String notes = AppUpdater.readableNotes(updateLatest.notes);
-            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
-            updateNotesTitle.setVisibility(View.VISIBLE);
-            updateNotes.setVisibility(View.VISIBLE);
         } else if (updateState == UPDATE_AVAILABLE && hasRelease) {
-            updateHeadline.setText("发现新版本 " + updateLatest.tag);
-            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
-                    + "  ·  versionCode " + updateLatest.versionCode);
-            updateStatus.setText("可下载 " + updateLatest.apkName + "  ·  "
-                    + updateKb(updateLatest.apkSize) + (updateLatest.prerelease ? "  ·  测试版" : ""));
-            updateAction.setText("下载更新");
-            updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
-            String notes = AppUpdater.readableNotes(updateLatest.notes);
-            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
-            updateNotesTitle.setVisibility(View.VISIBLE);
-            updateNotes.setVisibility(View.VISIBLE);
+            updateHeadline.setText("发现新版本");
+            updateStatus.setText((updateLatest.prerelease ? "测试版  ·  " : "")
+                    + updateKb(updateLatest.apkSize) + "  ·  请停车后更新");
+            updateAction.setText("立即更新");
         } else if (updateState == UPDATE_DOWNLOADING && hasRelease) {
-            updateHeadline.setText("正在下载 " + updateLatest.tag);
-            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
-                    + "  ·  versionCode " + updateLatest.versionCode);
-            updateStatus.setText("下载方式：" + (mirror
-                    ? "gh-proxy.org 镜像优先（失败自动回退 GitHub 直连）" : "GitHub 直连"));
-            updateAction.setText("下载中…");
-            updateAction.setEnabled(false);
+            updateHeadline.setText("正在下载更新包");
+            updateStatus.setVisibility(View.GONE);
             updateProgressBox.setVisibility(View.VISIBLE);
-            updateProgressBar.setIndeterminate(false);
             long total = Math.max(1, updateProgressTotal);
             int percent = (int) Math.max(0, Math.min(100, updateProgressDone * 100 / total));
             updateProgressBar.setProgress(percent);
@@ -3870,51 +3924,28 @@ public final class SettingsActivity extends Activity {
                     + " / " + updateKb(total) + "  ·  " + updateKb(updateSpeed) + "/s");
         } else if (updateState == UPDATE_VERIFYING) {
             updateHeadline.setText("正在校验更新包");
-            if (hasRelease) updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 "
-                    + updateLatest.tag + "  ·  versionCode " + updateLatest.versionCode);
-            updateAction.setText("校验中…");
-            updateAction.setEnabled(false);
-            updateStatus.setText("下载完成，正在校验 SHA-256 与 p7va 签名证书，并核对包名和 versionCode…");
+            updateStatus.setVisibility(View.GONE);
             updateProgressBox.setVisibility(View.VISIBLE);
             updateProgressBar.setIndeterminate(true);
-            updateProgressText.setText("校验通过后才会显示安装按钮");
-        } else if (updateState == UPDATE_READY && hasRelease && updateDownload != null) {
+            updateProgressText.setText("请稍候，正在核对安装包与签名");
+        } else if (ready) {
             updateHeadline.setText("更新包已就绪");
-            updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
-                    + "  ·  versionCode " + updateLatest.versionCode);
-            updateStatus.setTextColor(green());
-            boolean allowed=UpdateInstaller.allowed(this);
-            updateInstall.setText(allowed?"安装更新":"系统授权");
-            updateInstall.setEnabled(!updateBusy);
-            updateDelete.setEnabled(!updateBusy);
-            installOptions.setVisibility(updateBusy?View.GONE:View.VISIBLE);
-            installOptions.getChildAt(0).setVisibility(allowed?View.GONE:View.VISIBLE);
-            updateStatus.setTextColor(cText);
-            updateStatus.setText("已核验安装包和签名  ·  "+updateKb(updateDownload.file.length())
-                    +"  ·  "+(updateDownload.usedMirror?"镜像":"直连")
-                    +(allowed?"":"\n本机 ADB 授权会允许本应用安装未知应用，仍需确认安装。")
-                    +(installMessage.isEmpty()?"":"\n"+installMessage));
-            updateAction.setText("重新检查");
-            updateReadyRow.setVisibility(View.VISIBLE);
-            updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
-            String notes = AppUpdater.readableNotes(updateLatest.notes);
-            updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
-            updateNotesTitle.setVisibility(View.VISIBLE);
-            updateNotes.setVisibility(View.VISIBLE);
+            updateAction.setText("立即安装");
+            boolean allowed = UpdateInstaller.allowed(this);
+            if (allowed || !installExpanded || updateBusy) adbConfirm.setVisibility(View.GONE);
+            adbInstall.setVisibility(!allowed && adbConfirm.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+            updateStatus.setTextColor(installMessage.isEmpty() ? green() : cText);
+            updateStatus.setText(installMessage.isEmpty() ? "✓  安装包及签名校验通过" : installMessage);
+            if (verifyExpanded) {
+                String source = updateDownload.cached ? "本机缓存" : updateDownload.usedMirror ? "镜像" : "GitHub 直连";
+                verifyDetails.setText("来源  " + source + "  ·  " + updateKb(updateDownload.file.length())
+                        + "\n包名、版本和签名已核对\nSHA-256  " + updateLatest.sha256);
+            }
         } else if (updateState == UPDATE_ERROR) {
             updateHeadline.setText("更新未完成");
             updateStatus.setTextColor(cDanger);
-            updateStatus.setText(updateError + "\n请确认网络连接后重试；不会安装未通过校验的文件。");
+            updateStatus.setText(updateError);
             updateAction.setText(updateErrorIsDownload ? "重试下载" : "重试检查");
-            updateAction.setEnabled(true);
-            updateProgressBox.setVisibility(View.GONE);
-            if (hasRelease && updateLatest.versionCode > currentCode) {
-                updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
-                String notes = AppUpdater.readableNotes(updateLatest.notes);
-                updateNotes.setText(notes.isEmpty() ? "（此版本没有附带发布说明）" : notes);
-                updateNotesTitle.setVisibility(View.VISIBLE);
-                updateNotes.setVisibility(View.VISIBLE);
-            }
         }
 
         updateMirrorButton.setEnabled(!updateBusy);
@@ -3931,7 +3962,7 @@ public final class SettingsActivity extends Activity {
                 : "仅使用 GitHub 直连，不经过镜像");
     }
 
-    private LinearLayout installOptions;
+    private int installAttempt;
     private String installMessage="";
     private boolean openedSettings, openedInstaller;
 
@@ -3941,15 +3972,31 @@ public final class SettingsActivity extends Activity {
         renderUpdatePanel();
     }
 
-    private void openInstallSettings() {
-        if(updateBusy || updateState!=UPDATE_READY) return;
-        openedSettings=UpdateInstaller.openSettings(this);
-        installStatus(openedSettings?"已请求系统授权页。若未跳转，请选择本机 ADB 授权、鹏友助手或保存到下载。"
-                :"车机没有可用的授权页，请选择本机 ADB 授权、鹏友助手或保存到下载。");
+    private void offerInstallOptions(String message) {
+        installExpanded = true;
+        installStatus(message);
     }
 
-    private void requestUpdateInstall() {
-        requestUpdateInstall(UpdateInstaller.SYSTEM);
+    // Some car ROMs accept an intent but never open the requested screen.
+    private void watchInstallLaunch() {
+        int attempt = ++installAttempt;
+        poller.postDelayed(() -> {
+            if (attempt != installAttempt || isDestroyed() || isFinishing() || !hasWindowFocus()
+                    || updateBusy || updateState != UPDATE_READY || !(openedSettings || openedInstaller)) return;
+            boolean settings = openedSettings;
+            openedSettings = openedInstaller = false;
+            offerInstallOptions(settings ? "授权页未打开，可改用下方其他方式。"
+                    : "若安装器未打开，可改用下方其他方式。");
+        }, 1800L);
+    }
+
+    private void openInstallSettings() {
+        openedInstaller = false;
+        openedSettings = UpdateInstaller.openSettings(this);
+        if (openedSettings) {
+            installStatus("已请求系统授权页，请允许本应用安装更新。");
+            watchInstallLaunch();
+        } else offerInstallOptions("车机没有可用的授权页，请选择下方其他方式。");
     }
 
     private void requestUpdateInstall(int method) {
@@ -3959,6 +4006,7 @@ public final class SettingsActivity extends Activity {
             return;
         }
         openedSettings=openedInstaller=false;
+        adbConfirm.setVisibility(View.GONE);
         final AppUpdater.Download selected=updateDownload;
         final AppUpdater.Release release=updateLatest;
         final String host=prefs.getString(K_HOST,"127.0.0.1").trim();
@@ -3984,13 +4032,15 @@ public final class SettingsActivity extends Activity {
                     }
                     boolean helper=method==UpdateInstaller.HELPER;
                     if(!helper && !UpdateInstaller.allowed(this)) {
-                        installStatus("尚未获得安装权限，请重新授权或选择其他安装方式。");
+                        offerInstallOptions("尚未获得安装权限，请重新授权或选择其他安装方式。");
                         return;
                     }
                     openedInstaller=UpdateInstaller.launch(this,selected.file,helper);
                     String target=helper?"鹏友助手":"系统安装器";
-                    installStatus(openedInstaller?"已请求"+target+"，请在车机上确认更新。若没有弹窗，可换用其他安装方式。":
-                            target+"不可用，请尝试其他方式或保存到下载后手动安装。");
+                    if (openedInstaller) {
+                        installStatus("已请求"+target+"，请在车机上确认更新。");
+                        watchInstallLaunch();
+                    } else offerInstallOptions(target+"不可用，请选择下方其他方式。");
                 });
             } catch(Exception failure) {
                 final boolean badPackage=!verified;
@@ -4003,7 +4053,7 @@ public final class SettingsActivity extends Activity {
                         updateErrorIsDownload=true;
                         updateError="安装前校验失败："+updateErrorDetail(failure);
                         renderUpdatePanel();
-                    } else installStatus("操作未完成："+updateErrorDetail(failure)+"。可重试或更换安装方式。");
+                    } else offerInstallOptions("操作未完成："+updateErrorDetail(failure)+"。可重试或更换安装方式。");
                 });
             }
         },"P7UpdateInstall").start();
@@ -4016,6 +4066,7 @@ public final class SettingsActivity extends Activity {
             Toast.makeText(this,"删除失败，请稍后重试",Toast.LENGTH_SHORT).show();
             return;
         }
+        resetInstallPanel();
         appendLog("已删除更新包：" + updateDownload.file.getName());
         updateDownload = null;
         if (updateLatest != null

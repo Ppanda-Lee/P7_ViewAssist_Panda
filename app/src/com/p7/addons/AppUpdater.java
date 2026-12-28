@@ -86,7 +86,12 @@ final class AppUpdater {
         final File file;
         final boolean usedMirror;
 
+        final boolean cached;
         Download(File file, boolean usedMirror) {
+            this(file, usedMirror, false);
+        }
+        Download(File file, boolean usedMirror, boolean cached) {
+            this.cached = cached;
             this.file = file;
             this.usedMirror = usedMirror;
         }
@@ -219,6 +224,19 @@ final class AppUpdater {
                 && ("https://github.com/"+REPO+"/releases/download/"+tag+"/"+name).equals(url);
     }
 
+    // Only our own completed downloads at or below the running build are obsolete.
+    static synchronized void clearInstalledUpdates(File dir, int installedCode) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        Pattern cache = Pattern.compile("[a-f0-9]{64}-P7_VA_(P[0-9]+\\.[0-9]+\\.[0-9]+)\\.apk");
+        for (File file : files) {
+            Matcher name = cache.matcher(file.getName());
+            if (!name.matches() || !file.isFile()) continue;
+            int code = versionCode(name.group(1));
+            if (code > 0 && code <= installedCode) deleteQuietly(file);
+        }
+    }
+
     static String cacheName(Release release) { return release.sha256+"-"+release.apkName; }
 
     static synchronized Download download(Release r, boolean preferMirror, File dir, Progress progress)
@@ -229,7 +247,7 @@ final class AppUpdater {
             throw new IOException("无法创建更新缓存目录");
         // Never stream into a path that the installer may already be reading.
         File dest = new File(dir, cacheName(r));
-        if (stagedMatches(dest,r,r.sha256)) return new Download(dest,preferMirror);
+        if (stagedMatches(dest,r,r.sha256)) return new Download(dest,preferMirror,true);
         File part = File.createTempFile("p7-", ".part", dir);
         try {
             boolean mirror = fetchApk(r,preferMirror,part,progress);
