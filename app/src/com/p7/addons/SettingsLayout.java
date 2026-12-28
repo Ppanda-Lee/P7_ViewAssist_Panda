@@ -2,6 +2,7 @@ package com.p7.addons;
 
 /** Physical pixels measured within the 1440 px P7 settings pane, excluding the vehicle controls. */
 final class SettingsLayout {
+    static final String FOLLOW_MAIN = "副窗同步主窗";
     static final int UPDATE_TAB = 4;
     // Ignore transient zero/tiny surfaces while the launcher reparents the task.
     static boolean needsReflow(int previous, int width, int height) {
@@ -46,7 +47,7 @@ final class SettingsLayout {
     final int switchWidth;
     final int sectionSize, titleSize, bodySize, detailSize, actionSize, actionHeight;
     final boolean singleColumn;
-    final int editorModesHeight, editorToolsHeight, editorMapHeight;
+    final int editorModesHeight, editorToolsHeight, editorMapHeight, editorFollowWidth;
     final int updateButtonWidth, updateButtonHeight, sourceWidth;
     static final String PARK_TITLE = "P 挡自动弹窗";
     static final String[] VIEW_MODES={ViewGesture.label(0),ViewGesture.label(1),"自由布局"};
@@ -115,8 +116,11 @@ final class SettingsLayout {
         editorModesHeight = Math.max(64, Math.round(84 * scale));
         editorToolsHeight = Math.max(64, Math.round(72 * scale));
         // Reserve room for the mode hint and the complete save row on the P7.
-        int available=1080-headerHeight-2*editorModesHeight-Math.max(80,Math.round(106*scale))-editorToolsHeight-60-66-92-12;
-        editorMapHeight = Math.min(available,Math.min(338,(width-navigation-end)/2));
+        int followMin = switchWidth + FOLLOW_MAIN.length()*actionSize + Math.round(30*scale) + 12;
+        editorFollowWidth = Math.max(followMin, Math.round((width-navigation-end)*.30f));
+        // 18 px after shortcuts, 14 after scenes, 20 above map. Keep 16 below save.
+        int available=1080-headerHeight-2*editorModesHeight-editorToolsHeight-52-66-92-16;
+        editorMapHeight = Math.min(available,Math.min(408,(width-navigation-end)/2));
     }
 
     static String permissionLabel(String name, boolean granted) {

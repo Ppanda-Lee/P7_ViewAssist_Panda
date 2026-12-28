@@ -100,7 +100,7 @@ public final class SettingsActivity extends Activity {
             + SettingsLayout.PARK_TITLE + "\n" + SettingsLayout.PARK_DESCRIPTION + "，可提前关闭。\n"
             + "浮窗总开关：首次开启会尝试通过 ADB 自动授权相机与悬浮窗权限。\n"
             + "请停车后调节。在左右视角卡片内分别选后视镜视野或中后视野。自由布局由两侧共用。\n"
-            + "在「窗口布局」点主窗或副窗，双击实景调整取景。关闭浮窗同步后可单独调整副窗取景。\n"
+            + "在「窗口布局」点主窗或副窗，双击实景调整取景。关闭「副窗同步主窗」后可单独调整副窗取景。\n"
             + "自由布局下，双击实景进入编辑，可拖边调整窗口形状。\n"
             + "在「画面」中点左侧或右侧视角，左右滑动、双指缩放。旋转请进入「高级调节」。\n"
             + "位置同步：单窗共用拖动位置，双窗单独记忆。\n"
@@ -1585,11 +1585,11 @@ public final class SettingsActivity extends Activity {
             final int index=i;
             boolean on=i==selected;
             Button b=topAction(labels[i]);
-            b.setTextColor(on?green():cText);
+            b.setTextColor(on?cOnAccent:cText);
             b.setPadding(6,0,6,0);
             b.setSingleLine(true);
             b.setAutoSizeTextTypeUniformWithConfiguration(13,layout.actionSize,1,TypedValue.COMPLEX_UNIT_PX);
-            b.setBackground(rounded(cSurface,0,12));
+            b.setBackground(rounded(on?cAccent:cSurface,0,12));
             b.setSelected(on);
             b.setOnClickListener(v->{menu.dismiss();action.choose(index);});
             list.addView(b,-1,row);
@@ -1646,22 +1646,33 @@ public final class SettingsActivity extends Activity {
         if(fish) windowEditor=new WindowEditor();
         LinearLayout shortcuts=new LinearLayout(this);
         shortcuts.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout pair=null;
         String[] names={"编辑左主窗","编辑右主窗","编辑左副窗","编辑右副窗"};
         for(int i=0;i<4;i++) {
             boolean left=i%2==0, warning=i>=2;
+            if(left) {
+                pair=new LinearLayout(this);
+                pair.setGravity(Gravity.CENTER_VERTICAL);
+                pair.setBackground(rounded(cSurface,cStroke,14));
+                LinearLayout.LayoutParams group=new LinearLayout.LayoutParams(0,-1,1f);
+                group.leftMargin=warning?px(16):0;
+                shortcuts.addView(pair,group);
+            } else {
+                View divider=new View(this);
+                divider.setBackgroundColor(cStroke);
+                pair.addView(divider,2,layout.editorModesHeight/2);
+            }
             Button edit=topAction(names[i]);
             edit.setContentDescription(names[i].replace("主窗","打灯主窗").replace("副窗","预警副窗"));
             edit.setPadding(0,0,0,0);
             edit.setAutoSizeTextTypeUniformWithConfiguration(13,layout.actionSize,1,TypedValue.COMPLEX_UNIT_PX);
-            edit.setTextColor(green());
-            edit.setBackground(rounded(cSurfaceAlt,cStroke,14));
+            edit.setTextColor(cText);
+            edit.setBackgroundColor(0);
             edit.setOnClickListener(v->{
                 if(!fish) editSlot(left,warning);
                 else if(windowEditor!=null) windowEditor.editWindow(left,warning);
             });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1.15f);
-            lp.leftMargin=i==0?0:px(16);
-            shortcuts.addView(edit,lp);
+            pair.addView(edit,new LinearLayout.LayoutParams(0,-1,1f));
         }
         content.addView(shortcuts,-1,layout.editorModesHeight);
         content.addView(new View(this),-1,px(18));
@@ -1720,7 +1731,7 @@ public final class SettingsActivity extends Activity {
     private final class WindowEditor {
         int turnSide;
         final Button[] directions=new Button[2];
-        TextView opposite;
+        TextView hazardNote;
         final WindowManager wm=(WindowManager)getApplicationContext().getSystemService(WINDOW_SERVICE);
         final Button[] tabs=new Button[3];
         final TextView hint=text("",14,cSub,false);
@@ -1759,9 +1770,9 @@ public final class SettingsActivity extends Activity {
         void refreshPreviewState() {
             if(preview==null) return;
             boolean on=live!=null;
-            preview.setText(on?"实时预览：开":"实时预览：关");
-            preview.setBackground(rounded(on?cAccent:cSurfaceAlt,0,12));
-            preview.setTextColor(on?cOnAccent:secondary());
+            preview.setText(on?"结束预览":"实时预览");
+            preview.setBackground(rounded(on?cAccent:cSurface,on?0:cAccent,12));
+            preview.setTextColor(on?cOnAccent:green());
         }
         void attach(LinearLayout page) {
             Switch follow=makeSwitch();
@@ -1771,28 +1782,36 @@ public final class SettingsActivity extends Activity {
                 draft.followMain(on);
                 refreshMap();
             });
-            LinearLayout row=homeRow("浮窗同步","开启后副窗跟随同侧主窗，关闭后可独立调节取景",follow,96);
-            row.setBackground(rounded(cSurface,cStroke,16));
-            page.addView(row,-1,Math.max(80,px(106)));
-            page.addView(new View(SettingsActivity.this),-1,px(12));
+            LinearLayout sceneRow=new LinearLayout(SettingsActivity.this);
             LinearLayout modes=new LinearLayout(SettingsActivity.this);
             modes.setBackground(rounded(cSurfaceAlt,0,14));
-            tabs[0]=option(modes,"单侧打灯",1,v->select(turnSide));
-            tabs[1]=option(modes,"打灯＋另一侧预警",1,v->select(2+turnSide));
-            tabs[2]=option(modes,"双闪",1,v->select(4));
-            preview=option(modes,"实时预览",1,v->{if(live!=null) endPreview(); else showLive();});
+            sceneRow.addView(modes,new LinearLayout.LayoutParams(0,-1,3f));
+            tabs[0]=option(modes,"单侧打灯",1f,v->select(turnSide));
+            tabs[1]=option(modes,"打灯＋预警",1.25f,v->select(2+turnSide));
+            tabs[1].setContentDescription("打灯加另一侧预警");
+            tabs[2]=option(modes,"双闪",.75f,v->select(4));
+            sceneRow.addView(new View(SettingsActivity.this),px(14),-1);
+            preview=option(sceneRow,"实时预览",1,v->{if(live!=null) endPreview(); else showLive();});
             refreshPreviewState();
-            page.addView(modes,-1,layout.editorModesHeight);
+            page.addView(sceneRow,-1,layout.editorModesHeight);
             LinearLayout tools=new LinearLayout(SettingsActivity.this);
             directions[0]=option(tools,"左打灯",1,v->select(draft.mixed()?2:0));
             directions[1]=option(tools,"右打灯",1,v->select(draft.mixed()?3:1));
-            opposite=line("",layout.bodySize,secondary(),false);
-            opposite.setGravity(Gravity.CENTER);
-            tools.addView(opposite,new LinearLayout.LayoutParams(0,-1,1.5f));
-            sync=option(tools,"",2.7f,v->{ endPreview();draft.toggleSync();changed();refresh(); });
-            policy=option(tools,"",2.7f,v->{ endPreview();draft.smart=!draft.smart;changed();refresh(); });
+            hazardNote=line("左右双闪窗口独立记忆",layout.bodySize,secondary(),false);
+            tools.addView(hazardNote,new LinearLayout.LayoutParams(0,-1,1f));
+            sync=option(tools,"",2.3f,v->{ endPreview();draft.toggleSync();changed();refresh(); });
+            policy=option(tools,"",2.3f,v->{ endPreview();draft.smart=!draft.smart;changed();refresh(); });
+            LinearLayout followRow=new LinearLayout(SettingsActivity.this);
+            followRow.setGravity(Gravity.CENTER_VERTICAL);
+            followRow.setPadding(px(18),0,px(12),0);
+            followRow.addView(line(SettingsLayout.FOLLOW_MAIN,layout.actionSize,cText,true),
+                    new LinearLayout.LayoutParams(0,-1,1f));
+            follow.setContentDescription(SettingsLayout.FOLLOW_MAIN+"，副窗跟随同侧主窗取景");
+            followRow.addView(follow,layout.switchWidth,layout.switchWidth/2);
+            followRow.setOnClickListener(v->follow.toggle());
+            tools.addView(followRow,layout.editorFollowWidth,-1);
             LinearLayout.LayoutParams second=new LinearLayout.LayoutParams(-1,layout.editorToolsHeight);
-            second.setMargins(0,px(14),0,px(16));
+            second.setMargins(0,px(14),0,px(20));
             page.addView(tools,second);
             page.addView(map,-1,layout.editorMapHeight);
             hint.setGravity(Gravity.CENTER);
@@ -1817,8 +1836,8 @@ public final class SettingsActivity extends Activity {
         void mark(Button[] choices,int selected) {
             for(int i=0;i<choices.length;i++) {
                 boolean on=i==selected;
-                choices[i].setBackground(rounded(on?(nightMode?0xff35363b:0xffc0ead7):cSurfaceAlt,0,12));
-                choices[i].setTextColor(on?(nightMode?cText:cAccent):secondary());
+                choices[i].setBackground(rounded(on?cAccent:cSurfaceAlt,0,12));
+                choices[i].setTextColor(on?cOnAccent:secondary());
                 choices[i].setSelected(on);
             }
         }
@@ -1828,19 +1847,18 @@ public final class SettingsActivity extends Activity {
             for(Button direction:directions) direction.setVisibility(draft.mode==4?View.GONE:View.VISIBLE);
             sync.setVisibility(draft.mode<2?View.VISIBLE:View.GONE);
             policy.setVisibility(draft.mixed()?View.VISIBLE:View.GONE);
-            opposite.setText(draft.mode==4?"左右双闪窗口独立记忆":
-                    draft.mixed()?(turnSide==0?"右侧预警":"左侧预警"):"");
-            sync.setText(draft.sync?"左右窗口共用位置 · 开":"左右窗口共用位置 · 关");
-            policy.setText(draft.smart?"副窗位置  智能避让  ›":"副窗位置  固定位置  ›");
+            hazardNote.setVisibility(draft.mode==4?View.VISIBLE:View.GONE);
+            sync.setText(draft.sync?"左右同位置 · 开":"左右同位置 · 关");
+            policy.setText(draft.smart?"副窗 · 智能避让  ›":"副窗 · 固定位置  ›");
             refreshMap();
         }
         void refreshMap() {
             boolean conflict=draft.conflict();
-            hint.setTextColor(conflict?0xffe18b40:green());
+            hint.setTextColor(conflict?0xffe18b40:draft.modified?green():secondary());
+            String help=draft.mixed()?(draft.followsMain()?"副窗跟随同侧主窗取景，可单独移动和缩放":"点副窗独立调节取景，拖动方框调整位置"):
+                    "请停车后调节，拖动方框移位，双指缩放";
             hint.setText(conflict?"两窗重叠，请移动窗口或开启智能避让":
-                    draft.mixed()?(draft.modified?"未保存   ·   ":"")+(draft.followsMain()?"副窗同步中  ·  可独立移动窗口和调整大小":"点副窗调整取景  ·  完成并保存"):
-                    (draft.modified?"布局未保存   ·   调整后点右下角「完成并保存」":
-                            "请停车后调节   ·   拖动方框移位，拖绿色手柄或双指缩放"));
+                    (draft.modified?"未保存  ·  ":"")+help);
             map.invalidate();
         }
         void finishEdit() {
@@ -2082,7 +2100,7 @@ public final class SettingsActivity extends Activity {
                 if(live==null) return;
                 boolean sub=slot==1 && draft.mixed();
                 if(sub && edit && draft.followsMain()) {
-                    Toast.makeText(SettingsActivity.this,"请先在窗口布局关闭浮窗同步",Toast.LENGTH_SHORT).show();
+                    Toast.makeText(SettingsActivity.this,"请先在窗口布局关闭「副窗同步主窗」",Toast.LENGTH_SHORT).show();
                     return;
                 }
                 cropping[slot]=edit;
@@ -3524,10 +3542,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 窗口布局只用一个「浮窗同步」开关。关闭后可分别调整副窗取景。\n\n"
-                + "• 视野菜单与按钮同宽，绿色文字表示当前选择。\n\n"
-                + "• 优化反复切换视野后的实时预览恢复。\n\n"
-                + "• 左侧后视镜视野采用平滑过渡校正，右侧保留原投影。";
+        String notes="• 视野菜单用绿底白字标出当前视野。\n\n"
+                + "• 窗口布局精简为三排控件，放大布局示意图，实时预览单独显示。\n\n"
+                + "• 开启「副窗同步主窗」后，副窗跟随同侧主窗取景，位置和大小仍可单独调整。修改后请点「完成并保存」。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
                 .setMessage(notes).setPositiveButton("关闭",null).show();
     }

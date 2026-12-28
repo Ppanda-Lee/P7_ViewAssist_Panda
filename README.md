@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**[P2.2.3 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.3)**　精简窗口布局，放大示意图，将同步开关改名为「副窗同步主窗」。视野菜单以绿底白字标出当前选项。尚未实车验证。[操作说明和分屏效果图](docs/P2.2.3/README.md)
+
 **[P2.2.2 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.2)**　用一个「浮窗同步」开关管理两侧副窗取景。视野菜单与按钮同宽，选中项显示绿色文字。本版还调整了左侧后视镜投影和实时预览恢复逻辑，尚未实车验证。[操作说明和分屏效果图](docs/P2.2.2/README.md)
 
 **P2.2.1 更新**　「系统 → 软件更新」改为页内状态式更新中心：更新说明、下载进度条/大小/速度、校验结果、安装/删除、失败重试都在页内完成；下载方式为「镜像下载 / GitHub 直连」双选项，默认镜像 `gh-proxy.org`、失败回退直连。版本 `P2.2.1`，`versionCode=20201`。[状态与布局模拟预览](docs/P2.2.1/README.md)

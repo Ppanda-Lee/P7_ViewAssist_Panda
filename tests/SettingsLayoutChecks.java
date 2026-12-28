@@ -35,7 +35,8 @@ public final class SettingsLayoutChecks {
         check(SettingsLayout.ORDER[4]==4 && SettingsLayout.TITLES[4].equals("软件更新"),"update tab",1440);
         check(SettingsLayout.validTab(-1)==0 && SettingsLayout.validTab(5)==0,"invalid page",1440);
         check(!SettingsLayout.updateBadge(20201,0) && !SettingsLayout.updateBadge(20201,20201)
-                && SettingsLayout.updateBadge(20201,20202) && !SettingsLayout.updateBadge(20202,20201),
+                && SettingsLayout.updateBadge(20201,20202) && !SettingsLayout.updateBadge(20202,20201)
+                && SettingsLayout.updateBadge(20202,20203) && !SettingsLayout.updateBadge(20203,20203),
                 "badge after check, removed on upgrade",1440);
         for (boolean door : new boolean[]{false,true}) {
             for (boolean seat : new boolean[]{false,true}) {
@@ -98,8 +99,13 @@ public final class SettingsLayoutChecks {
             check(m.labelInset + 4.1 * m.labelSize <= item, "longest tab label", width);
             check(m.editorModesHeight-8>=56 && m.editorToolsHeight-8>=56, "editor tap height",width);
             int content = width - m.navigation - m.end;
-            check(m.headerHeight+2*m.editorModesHeight+Math.max(80,Math.round(106*Math.min(1f,width/1440f)))+m.editorToolsHeight+42+
-                    18+m.editorMapHeight+66+92<=1080,"window save row visible",width);
+            check(m.headerHeight+2*m.editorModesHeight+m.editorToolsHeight+52+
+                    m.editorMapHeight+66+92+16<=1080,"window save row visible",width);
+            check(m.editorMapHeight*2<=content && m.editorMapHeight>=Math.min(336,content/2),
+                    "map fills available space",width);
+            check(m.editorFollowWidth>=m.switchWidth+SettingsLayout.FOLLOW_MAIN.length()*m.actionSize+Math.round(30*Math.min(1f,width/1440f))+10,"follow label fits",width);
+            check((content-m.editorFollowWidth-24)/2>=8*13+24,"position action fits",width);
+            check((content-16)/4>=5*m.actionSize+8,"all four shortcuts fit",width);
             check(content/3-26>=5*16,"three modes fit",width);
             check((content-32)*1.15/3.3>=5*m.actionSize+16,"warning shortcuts fit",width);
             check(SettingsLayout.FREE_HINT.length()*m.bodySize+26<=content,"free hint fits",width);
