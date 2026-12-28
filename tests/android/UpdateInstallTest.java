@@ -31,9 +31,48 @@ public class UpdateInstallTest {
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,helper.getFlags());
         assertEquals("com.android.packageinstaller",UpdateInstaller.installer(uri,false).getPackage());
         try {
-            UpdateInstaller.authorizeLocal(RuntimeEnvironment.getApplication(),"192.0.2.10",5050);
+            UpdateInstaller.requireLocal("192.0.2.10",5050);
             fail("remote ADB");
         } catch(java.io.IOException refused) {assertTrue(refused.getMessage().contains("本机"));}
+    }
+
+    @Test public void localAdbLaunchUsesReadOnlyViewerAndRejectsErrors() throws Exception {
+        Uri uri=Uri.parse("content://com.xiaopeng.qa.camera.update/"
+                +new String(new char[64]).replace('\0','b')+"-P7_VA_P2.2.5.apk");
+        String start=UpdateInstaller.viewCommand(uri);
+        assertTrue(start.startsWith("am start --user current -a android.intent.action.VIEW -p com.android.packageinstaller "));
+        assertTrue(start.endsWith(" -d '"+uri+"'"));
+        assertFalse(start.contains("appops"));
+        assertFalse(start.contains("pm install"));
+        for (String reply:new String[]{null,"","Starting: intent\nError type 3",
+                "Starting: intent\nPermission Denial","Starting: intent\nException","Activity not started"})
+            assertFalse(UpdateInstaller.launchAccepted(reply));
+        try {UpdateInstaller.viewCommand(Uri.parse(uri+";bad"));fail("unexpected command");}
+        catch (java.io.IOException expected) {}
+        class Grants extends ContextWrapper {
+            int reads;
+            Grants(){super(RuntimeEnvironment.getApplication());}
+            @Override public void grantUriPermission(String pkg,Uri u,int mode) {
+                assertEquals("com.android.packageinstaller",pkg);
+                assertEquals(uri,u);assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,mode);reads++;
+            }
+            @Override public void revokeUriPermission(String pkg,Uri u,int mode) {reads--;}
+        }
+        Grants c=new Grants();
+        java.util.List<String> calls=new java.util.ArrayList<>();
+        UpdateInstaller.Shell shell=cmd->{calls.add(cmd);return cmd.equals("echo ready")?"ready\n":"Starting: Intent";};
+        UpdateInstaller.launchChecked(c,uri,shell,()->false);
+        assertEquals(1,calls.size());assertEquals(0,c.reads);
+        calls.clear();
+        UpdateInstaller.launchChecked(c,uri,shell,()->true);
+        assertEquals(java.util.Arrays.asList("echo ready",start),calls);
+        assertEquals(1,c.reads);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(121,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(0,c.reads);
+        try {
+            UpdateInstaller.launchChecked(c,uri,cmd->cmd.equals("echo ready")?"ready":"Starting: Intent\nError",()->true);
+            fail("failed launch");
+        } catch(java.io.IOException expected) { assertEquals(0,c.reads); }
     }
 
     @Test public void cleanupOnlyRemovesInstalledPrivatePackages() throws Exception {
@@ -69,21 +108,19 @@ public class UpdateInstallTest {
             View more=(View)field("moreInstall").get(a);
             more.performClick();
             assertEquals(View.VISIBLE,options.getVisibility());
-            ((View)field("adbInstall").get(a)).performClick();
-            LinearLayout confirm=(LinearLayout)field("adbConfirm").get(a);
-            assertEquals(View.VISIBLE,confirm.getVisibility());
-            assertFalse(field("updateBusy").getBoolean(a));
-            ((LinearLayout)confirm.getChildAt(1)).getChildAt(1).performClick();
-            assertEquals(View.GONE,confirm.getVisibility());
-            more.performClick();
-            assertEquals(View.GONE,options.getVisibility());
-            assertTrue(grant.performClick());
+            Button system=(Button)field("systemInstall").get(a);
+            assertEquals("系统授权",system.getText().toString());
+            assertTrue(system.performClick());
             assertTrue(field("installMessage").get(a).toString().contains("授权页"));
             assertNull(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog());
             ctrl.pause().resume();loop.idle();
             assertTrue(field("installMessage").get(a).toString().contains("未获得"));
             assertEquals(View.VISIBLE,options.getVisibility());
-            assertTrue(((LinearLayout)options.getChildAt(2)).getChildAt(0).performClick());
+            more.performClick();
+            assertEquals(View.GONE,options.getVisibility());
+            assertTrue(grant.performClick());
+            assertFalse(field("openedSettings").getBoolean(a));
+            assertTrue(field("updateBusy").getBoolean(a));
             for(int i=0;i<100 && field("updateBusy").getBoolean(a);i++){Thread.sleep(10);loop.idle();}
             assertTrue(field("updateError").get(a).toString().contains("校验失败"));
             assertNull(field("updateDownload").get(a));

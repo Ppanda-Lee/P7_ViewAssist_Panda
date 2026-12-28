@@ -40,29 +40,80 @@ final class UpdateInstaller {
         return false;
     }
 
-    // Explicit user action only. Never use the configured remote host, a
-    // bundled credential or an alternate port. No shell installation.
-    static void authorizeLocal(Context c,String host,int port) throws Exception {
-        if (allowed(c)) return;
+    private static final String INSTALLER = "com.android.packageinstaller";
+
+    static void requireLocal(String host,int port) throws IOException {
         if (!("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)) || port<1 || port>65535)
             throw new IOException("请在系统页确认本机 ADB 地址和端口");
+    }
+
+    // Resolve the APK handler inside the system installer package. The app grants
+    // read access itself; neither shell nor any file manager needs the private file.
+    static String viewCommand(Uri uri) throws IOException {
+        if (!uri.toString().matches("content://com\\.xiaopeng\\.qa\\.camera\\.update/"
+                +"[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
+            throw new IOException("更新包地址无效");
+        return "am start --user current -a android.intent.action.VIEW -p "+INSTALLER
+                +" -t "+MIME+" -d '"+uri+"'";
+    }
+
+    static boolean launchAccepted(String reply) {
+        if(reply==null) return false;
+        String text=reply.toLowerCase(java.util.Locale.ROOT);
+        return text.contains("starting:") && !text.contains("error") && !text.contains("exception")
+                && !text.contains("denied") && !text.contains("denial") && !text.contains("failed")
+                && !text.contains("unable to") && !text.contains("not started");
+    }
+
+    interface Shell { String exec(String command) throws Exception; }
+
+    static void launchChecked(Context app, Uri uri, Shell shell,
+                              java.util.function.BooleanSupplier active) throws Exception {
+        String command=viewCommand(uri);
+        // Pairing may outlive this screen. Connect first without launching anything.
+        if(!"ready".equals(String.valueOf(shell.exec("echo ready")).trim()))
+            throw new IOException("本机 ADB 未就绪");
+        if(!active.getAsBoolean()) return;
+        int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        app.grantUriPermission(INSTALLER,uri,read);
+        Runnable revoke=()->{
+            try { app.revokeUriPermission(INSTALLER,uri,read); }
+            catch (RuntimeException ignored) {}
+        };
+        boolean accepted=false;
+        try {
+            if(!active.getAsBoolean()) return;
+            accepted=launchAccepted(shell.exec(command));
+            if(!accepted) throw new IOException("本机 ADB 未能打开系统安装器");
+        } finally {
+            if(accepted) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(revoke,120000L);
+            else revoke.run();
+        }
+    }
+
+    static void launchLocal(Context app, File apk, String host, int port,
+                            java.util.function.BooleanSupplier active) throws IOException {
+        requireLocal(host,port);
         Object client=null;
         try {
             Class<?> type=Class.forName("com.xiaopeng.qa.camera.AdbClient");
-            byte[] key=InstallationKey.load(c);
+            byte[] key=InstallationKey.load(app);
             try {
                 client=type.getConstructor(String.class,int.class,byte[].class)
                         .newInstance("127.0.0.1",port,key);
             } finally { Arrays.fill(key,(byte)0); }
-            type.getMethod("exec",String.class).invoke(client,
-                    "appops set com.xiaopeng.qa.camera REQUEST_INSTALL_PACKAGES allow");
+            Object connection=client;
+            java.lang.reflect.Method exec=type.getMethod("exec",String.class);
+            launchChecked(app,UpdateFileProvider.uriFor(app,apk),
+                    cmd->(String)exec.invoke(connection,cmd),active);
+        } catch (IOException e) {
+            throw e;
         } catch (Exception e) {
-            throw new IOException("本机 ADB 连接或授权失败，请检查端口和车机授权");
+            throw new IOException("无法通过本机 ADB 打开安装器，请检查连接与授权");
         } finally {
             if(client!=null) try { client.getClass().getMethod("close").invoke(client); }
             catch (Exception ignored) {}
         }
-        if(!allowed(c)) throw new IOException("车机未开放安装权限，请尝试系统设置或手动安装");
     }
 
     static Intent installer(Uri uri,boolean helper) {
@@ -70,7 +121,7 @@ final class UpdateInstaller {
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         i.setClipData(ClipData.newRawUri("更新安装包",uri));
         if(helper) i.setClassName(XP,XP+".InstallRequest");
-        else i.setPackage("com.android.packageinstaller");
+        else i.setPackage(INSTALLER);
         return i;
     }
 

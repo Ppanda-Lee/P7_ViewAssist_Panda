@@ -153,9 +153,9 @@ public final class SettingsActivity extends Activity {
     private TextView updateHeadline, updateSub, updateStatus, updateNotesTitle, updateNotes;
     private TextView updateProgressText, updateSourceHint;
     private ProgressBar updateProgressBar;
-    private Button updateAction, updateMirrorButton, updateDirectButton, adbInstall;
+    private Button updateAction, updateMirrorButton, updateDirectButton, systemInstall;
     private TextView moreInstall, moreSource, moreVerify, verifyDetails;
-    private LinearLayout updateProgressBox, installOptions, sourceOptions, adbConfirm;
+    private LinearLayout updateProgressBox, installOptions, sourceOptions;
     private boolean installExpanded, sourceExpanded, verifyExpanded;
     private final Button[] sideMode=new Button[2];
     private final TextView[] viewSummary=new TextView[2], viewAction=new TextView[2];
@@ -290,11 +290,11 @@ public final class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if(updateState==UPDATE_READY && (openedSettings || openedInstaller)) {
-            boolean granted = openedSettings && UpdateInstaller.allowed(this);
+            boolean settings = openedSettings;
             openedSettings = openedInstaller = false;
-            installExpanded = !granted;
-            installStatus(granted ? "已授权，请点「立即安装」。"
-                    : UpdateInstaller.allowed(this) ? "若未完成安装，可重试或换用其他方式。"
+            installExpanded = true;
+            installStatus(!settings ? "若未完成安装，可重试或换用其他方式。"
+                    : UpdateInstaller.allowed(this) ? "已授权，请点下方「系统安装」。"
                     : "未获得安装权限，可改用下方其他方式。");
         }
         if (themeWatcher==null) themeWatcher=new NightMode.Watcher(this, () -> {
@@ -351,6 +351,7 @@ public final class SettingsActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        if (!focus) cancelPendingAdb();
         if (focus && root!=null) scheduleReflow();
     }
 
@@ -852,8 +853,8 @@ public final class SettingsActivity extends Activity {
         updateHeadline=updateSub=updateStatus=updateNotesTitle=updateNotes=null;
         updateProgressText=updateSourceHint=null;
         updateProgressBar=null;
-        updateAction=updateMirrorButton=updateDirectButton=adbInstall=null;
-        updateProgressBox=installOptions=sourceOptions=adbConfirm=null;
+        updateAction=updateMirrorButton=updateDirectButton=systemInstall=null;
+        updateProgressBox=installOptions=sourceOptions=null;
         moreInstall=moreSource=moreVerify=verifyDetails=null;
         java.util.Arrays.fill(viewSummary,null);
         java.util.Arrays.fill(sideMode,null);
@@ -1288,6 +1289,7 @@ public final class SettingsActivity extends Activity {
             }
         }
         windowDraft=null;
+        if (currentTab==SettingsLayout.UPDATE_TAB) cancelPendingAdb();
         saveAdbEdits();
         currentTab = tab;
         buildUi();
@@ -3557,8 +3559,8 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 更新页只显示当前步骤。点「立即安装」后若无法授权，可展开「更多安装方式」。\n\n"
-                + "• 可以选择本机 ADB 为本应用开启安装权限，或使用鹏友助手安装。仍需确认安装。\n\n"
+        String notes="• 点「立即安装」后优先通过本机 ADB 打开系统安装器，请停车后确认安装。\n\n"
+                + "• 若未能打开，会展开「更多安装方式」。可选择系统授权或鹏友助手安装。\n\n"
                 + "• 也可将校验通过的 APK 保存到 Download，手动打开安装。保留原有影像和窗口设置。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
                 .setMessage(notes).setPositiveButton("关闭",null).show();
@@ -3609,30 +3611,14 @@ public final class SettingsActivity extends Activity {
 
         moreInstall = updateLink(() -> {
             installExpanded = !installExpanded;
-            adbConfirm.setVisibility(View.GONE);
             renderUpdatePanel();
         });
         card.addView(moreInstall);
         installOptions = vertical();
         card.addView(installOptions);
-        adbInstall = topAction("本机 ADB 授权并安装");
-        adbInstall.setOnClickListener(v -> {
-            adbInstall.setVisibility(View.GONE);
-            adbConfirm.setVisibility(View.VISIBLE);
-        });
-        installOptions.addView(adbInstall,-1,dp(52));
-        adbConfirm = vertical();
-        adbConfirm.setVisibility(View.GONE);
-        TextView consent = settingText("允许本机 ADB 为 P7 全视影像开启「安装未知应用」权限？权限会保留，安装仍需手动确认。",
-                layout.bodySize,cText,false);
-        consent.setPadding(0,dp(8),0,dp(12));
-        adbConfirm.addView(consent);
-        adbConfirm.addView(updatePair("确认授权", () -> requestUpdateInstall(UpdateInstaller.ADB),
-                "取消", () -> {
-                    adbConfirm.setVisibility(View.GONE);
-                    renderUpdatePanel();
-                }));
-        installOptions.addView(adbConfirm);
+        systemInstall = topAction("系统安装");
+        systemInstall.setOnClickListener(v -> requestUpdateInstall(UpdateInstaller.SYSTEM));
+        installOptions.addView(systemInstall,-1,dp(52));
         installOptions.addView(updatePair("鹏友助手安装", () -> requestUpdateInstall(UpdateInstaller.HELPER),
                 "保存到下载", () -> requestUpdateInstall(UpdateInstaller.SAVE)));
         installOptions.addView(updatePair("重新检查", this::checkForUpdates,
@@ -3720,7 +3706,7 @@ public final class SettingsActivity extends Activity {
     private void resetInstallPanel() {
         openedInstaller = openedSettings = installExpanded = verifyExpanded = sourceExpanded = false;
         installMessage = "";
-        if (adbConfirm != null) adbConfirm.setVisibility(View.GONE);
+        ++installAttempt;
     }
 
     private void setUpdateSource(boolean mirror) {
@@ -3733,7 +3719,7 @@ public final class SettingsActivity extends Activity {
     private void onUpdateAction() {
         if (updateBusy) return;
         if (updateState == UPDATE_READY) {
-            requestUpdateInstall(UpdateInstaller.SYSTEM);
+            requestUpdateInstall(UpdateInstaller.ADB);
         } else if (updateState == UPDATE_AVAILABLE
                 || (updateState == UPDATE_ERROR && updateErrorIsDownload)) {
             if (updateLatest != null) downloadUpdate(updateLatest);
@@ -3931,11 +3917,9 @@ public final class SettingsActivity extends Activity {
         } else if (ready) {
             updateHeadline.setText("更新包已就绪");
             updateAction.setText("立即安装");
-            boolean allowed = UpdateInstaller.allowed(this);
-            if (allowed || !installExpanded || updateBusy) adbConfirm.setVisibility(View.GONE);
-            adbInstall.setVisibility(!allowed && adbConfirm.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+            systemInstall.setText(UpdateInstaller.allowed(this) ? "系统安装" : "系统授权");
             updateStatus.setTextColor(installMessage.isEmpty() ? green() : cText);
-            updateStatus.setText(installMessage.isEmpty() ? "✓  安装包及签名校验通过" : installMessage);
+            updateStatus.setText(installMessage.isEmpty() ? "✓  校验通过  ·  优先使用本机 ADB，安装需确认" : installMessage);
             if (verifyExpanded) {
                 String source = updateDownload.cached ? "本机缓存" : updateDownload.usedMirror ? "镜像" : "GitHub 直连";
                 verifyDetails.setText("来源  " + source + "  ·  " + updateKb(updateDownload.file.length())
@@ -3962,7 +3946,50 @@ public final class SettingsActivity extends Activity {
                 : "仅使用 GitHub 直连，不经过镜像");
     }
 
-    private int installAttempt;
+    private volatile int installAttempt;
+    private boolean waitingForAdb;
+
+    // An ADB pairing prompt or a slow connection must not launch an installer later
+    // after the user has left this page or chosen a different installation method.
+    private void cancelPendingAdb() {
+        if (!waitingForAdb) return;
+        ++installAttempt;
+        waitingForAdb = updateBusy = false;
+        offerInstallOptions("若未完成安装，可重试或换用其他方式。");
+    }
+
+    private void startAdbInstaller(File apk, String host, int port) {
+        final int attempt = ++installAttempt;
+        final Context app = getApplicationContext();
+        waitingForAdb = updateBusy = true;
+        installStatus("正在通过本机 ADB 打开安装器…");
+        poller.postDelayed(() -> {
+            if (attempt != installAttempt || !waitingForAdb || isDestroyed()) return;
+            ++installAttempt;
+            waitingForAdb = updateBusy = false;
+            offerInstallOptions("本机 ADB 响应超时，请选择下方其他方式。");
+        }, 10000L);
+        new Thread(() -> {
+            String error = null;
+            try {
+                UpdateInstaller.launchLocal(app, apk, host, port, () -> attempt == installAttempt);
+            } catch (Exception e) {
+                error = updateErrorDetail(e);
+            }
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (attempt != installAttempt || isDestroyed() || isFinishing()) return;
+                waitingForAdb = updateBusy = false;
+                if (failure != null) {
+                    offerInstallOptions(failure + "。可选择下方其他方式。");
+                    return;
+                }
+                openedInstaller = true;
+                installStatus("已请求系统安装器，请在车机上确认更新。");
+                watchInstallLaunch();
+            });
+        },"P7UpdateAdb").start();
+    }
     private String installMessage="";
     private boolean openedSettings, openedInstaller;
 
@@ -4006,21 +4033,19 @@ public final class SettingsActivity extends Activity {
             return;
         }
         openedSettings=openedInstaller=false;
-        adbConfirm.setVisibility(View.GONE);
+        ++installAttempt;
         final AppUpdater.Download selected=updateDownload;
         final AppUpdater.Release release=updateLatest;
         final String host=prefs.getString(K_HOST,"127.0.0.1").trim();
         final int port=prefs.getInt(K_PORT,5050);
         updateBusy=true;
-        installStatus(method==UpdateInstaller.ADB?"正在复核安装包并请求本机 ADB 授权…":
-                method==UpdateInstaller.SAVE?"正在复核并保存到 Download…":"正在复核安装包与签名…");
+        installStatus(method==UpdateInstaller.SAVE?"正在复核并保存到 Download…":"正在复核安装包与签名…");
         new Thread(()->{
             boolean verified=false;
             try {
                 Context app=getApplicationContext();
                 AppUpdater.verifyInstalledPackage(app,selected.file,release);
                 verified=true;
-                if(method==UpdateInstaller.ADB) UpdateInstaller.authorizeLocal(app,host,port);
                 String saved=method==UpdateInstaller.SAVE?UpdateInstaller.save(app,selected.file,release):null;
                 runOnUiThread(()->{
                     if(isDestroyed() || isFinishing()) return;
@@ -4028,6 +4053,10 @@ public final class SettingsActivity extends Activity {
                     if(saved!=null) {installStatus(saved);return;}
                     if(currentTab!=SettingsLayout.UPDATE_TAB || !hasWindowFocus()) {
                         installStatus("校验通过。请在更新页重新点击安装，确认系统提示。");
+                        return;
+                    }
+                    if(method==UpdateInstaller.ADB) {
+                        startAdbInstaller(selected.file,host,port);
                         return;
                     }
                     boolean helper=method==UpdateInstaller.HELPER;
