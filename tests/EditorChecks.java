@@ -53,6 +53,13 @@ public final class EditorChecks {
             ProfileStore.initialize(state,true);
             ProfileStore.selectSide(state,left,ViewProfile.REAR);
             ViewProfile rear=ProfileStore.load(state,left);
+            WindowDraft independent=new WindowDraft(state,2400,1200);
+            independent.mode=WindowDraft.sceneForWarning(left);
+            independent.followMain(false);
+            check(independent.profile(1).sameView(rear),"rear preset on unsynced side");
+            ViewProfile legacy=new ViewProfile(4,left?-80:80,0,left?147:-162,380,-1,false,true);
+            ProfileStore.save(state,left,legacy,legacy);
+            check(ProfileStore.load(state,left).degrees(left)==(left?14.65:-16.15),"legacy custom roll");
             ViewProfile moved=ViewGesture.adjust(rear,true,.03,1.15);
             moved=new ViewGesture.Limits(moved,left,826,518,70).fit(moved);
             check(moved.degrees(left)==rear.degrees(left),"pan/pinch rounded calibrated roll");
@@ -122,7 +129,48 @@ public final class EditorChecks {
             }
         }
     }
+    static void sideOptions() {
+        SharedPreferences p=preferences();
+        check(!ProfileStore.mirror(p,true),"uninitialized legacy preference");
+        ProfileStore.initialize(p,true);
+        check(ProfileStore.mirror(p,true) && ProfileStore.mirror(p,false),"default mirrors");
+        p.edit().putBoolean(BranchFisheyeHook.KEY_MIRROR,false).apply();
+        check(!ProfileStore.mirror(p,true) && !ProfileStore.mirror(p,false),"legacy mirror off");
+        SharedPreferences.Editor e=p.edit();
+        ProfileStore.putMirrors(e,true,false); e.apply();
+        check(ProfileStore.mirror(p,true) && !ProfileStore.mirror(p,false),"independent mirror");
+        WindowDraft d=new WindowDraft(p,2400,1200);
+        d.mode=2;
+        Box m=d.box(0),b=d.box(1);
+        d.dragTo(0,128,15,m.w);
+        check(d.box(0).x==128 && d.box(0).y==15,"no snap while moving");
+        d.dragTo(0,1390,280,m.w);
+        check(d.box(1).x==b.x,"no swap at centre");
+        d.finishDrag(0,true);
+        check(!d.modified && d.box(0).x==m.x,"cancel restores");
+        d.dragTo(0,128,15,m.w);d.finishDrag(0,false);
+        check(d.box(0).x==120 && d.box(0).y==0,"snap on release");
+        d.smart=true;
+        d.dragTo(1,155,44,b.w);
+        check(d.box(1).x==155 && d.box(1).y==44,"smart suspended");
+        d.finishDrag(1,false);
+        check(!d.conflict(),"smart resumed");
+        d.followMain(false); d.choose(1,3);
+        ViewProfile raw=d.profile(1);
+        check(raw.raw() && raw.strength(3)==0 && raw.degrees(false)==0 && raw.span==625,"native angle");
+        check(Math.abs(d.box(1).w-d.box(1).h*16./9)<1,"native aspect");
+        ViewProfile zoom=new ViewGesture.Limits(raw,false,826,465,0).drag(raw,false,.05,1.3);
+        check(zoom.raw() && zoom.span<625 && zoom.x<0,"raw pinch pan");
+        d.crop(1,zoom);d.choose(1,2);d.choose(1,3);d.save(p);
+        ProfileStore.migrateFollow(p);
+        check(ProfileStore.forSlot(p,false,true).sameView(zoom) && ProfileStore.load(p,false).road,"native saved separately");
+        d.followMain(true);d.save(p);
+        d=new WindowDraft(p,2400,1200);d.mode=2;d.followMain(false);
+        check(d.profile(1).sameView(zoom) && d.choice(0)==1,"restore raw after sync");
+        System.out.println("PASS: per-side mirror, raw warning crop, continuous drag, cancellation and release");
+    }
     public static void main(String[] args) {
+        sideOptions();
         verifyCards();
         SharedPreferences p=preferences(),old=preferences();
         ProfileStore.initialize(old,false);

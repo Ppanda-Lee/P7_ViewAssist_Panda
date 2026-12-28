@@ -35,6 +35,14 @@ final class ProfileStore {
         }
         edit.apply();
     }
+    // Legacy builds had one shared flag. Preserve its old fallback on upgrades. Fresh installs explicitly enable it.
+    static boolean mirror(SharedPreferences p,boolean left) {
+        return p.getBoolean(left?"mirror_side_l":"mirror_side_r",
+                p.getBoolean(BranchFisheyeHook.KEY_MIRROR,false));
+    }
+    static void putMirrors(SharedPreferences.Editor e,boolean left,boolean right) {
+        e.putBoolean("mirror_side_l",left).putBoolean("mirror_side_r",right);
+    }
     static final int FREE = -2;
     private static final String MODE="active_view_family";
     private static String legacy(boolean left) { return left ? "lens_l_" : "lens_r_"; }
@@ -54,7 +62,7 @@ final class ProfileStore {
             String key=choiceKey(left);
             if(!independent) { e.putInt(key,0); continue; }
             ViewProfile crop=previous[i]!=null?previous[i]:load(p,left).asCustom();
-            int id=crop.road?1:2;
+            int id=crop.raw()?3:crop.road?1:2;
             writeCrop(e,key+"_"+id+"_",crop);
             e.putInt(key,id).putInt(key+"_last",id);
         }
@@ -102,6 +110,35 @@ final class ProfileStore {
         if(p.contains(from+"presetRoll")) e.putBoolean(to+"presetRoll",p.getBoolean(from+"presetRoll",false));
     }
 
+    static void setFree(SharedPreferences p,boolean free) {
+        p.edit().putBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,!free)
+                .putInt(REVISION,p.getInt(REVISION,0)+1).apply();
+    }
+
+    private static String familyKey(boolean left,int id) {
+        return "mode_"+id+"_"+legacy(left);
+    }
+
+    static ViewProfile familyView(SharedPreferences p,boolean left,int id,boolean customOnly) {
+        String k=familyKey(left,id);
+        if(!p.contains(k+"preset")) k=legacy(left);
+        ViewProfile custom=readCrop(p,k);
+        if(custom!=null && custom.family()!=id) custom=null;
+        if(customOnly) return custom;
+        if(p.getInt(k+"preset",-1)==ViewProfile.CUSTOM && custom!=null) return custom;
+        return ViewProfile.preset(id,left);
+    }
+
+    static void putFamily(SharedPreferences.Editor e,boolean left,ViewProfile view,
+                          ViewProfile custom,boolean active) {
+        int id=view.family();
+        if(id<0) return;
+        String k=familyKey(left,id);
+        e.putInt(k+"preset",view.preset);
+        if(custom!=null && custom.family()==id) writeCrop(e,k,custom);
+        if(active) e.putInt(MODE+(left?"_l":"_r"),id);
+    }
+
     static boolean hasCustom(SharedPreferences prefs,boolean left) {
         String k=key(prefs,left);
         return prefs.contains(k+"x") || prefs.contains(k+"span")
@@ -119,20 +156,25 @@ final class ProfileStore {
     static ViewProfile warning(SharedPreferences prefs,boolean left) {
         int choice=prefs.getInt(choiceKey(left),-1);
         if(choice==0) return null;
-        if(choice==1 || choice==2) {
+        if(choice>=1 && choice<=3) {
             ViewProfile saved=independent(prefs,left,choice);
-            return saved!=null?saved:ViewProfile.preset(ViewGesture.MODES[choice-1],left).asCustom();
+            return saved!=null?saved:ViewProfile.preset(warningMode(choice),left).asCustom();
         }
         return readCrop(prefs,"warn_"+key(prefs,left));
     }
     private static String choiceKey(boolean left) {return left?"sub_l":"sub_r";}
+    static int warningMode(int choice) {
+        return choice==3?ViewProfile.RAW:ViewGesture.MODES[choice-1];
+    }
     static ViewProfile independent(SharedPreferences p,boolean left,int choice) {
-        return readCrop(p,choiceKey(left)+"_"+choice+"_");
+        String k=choiceKey(left)+"_"+choice+"_";
+        if(choice==3) return p.contains(k+"span")?ViewProfile.raw(p.getInt(k+"x",0),p.getInt(k+"span",ViewProfile.RAW_SPAN)):null;
+        return readCrop(p,k);
     }
     static void putIndependent(SharedPreferences.Editor e,boolean left,int choice,ViewProfile[] crops) {
         String k=choiceKey(left);
         e.putInt(k,choice);
-        for(int i=1;i<=2;i++) if(crops[i]!=null) writeCrop(e,k+"_"+i+"_",crops[i]);
+        for(int i=1;i<crops.length;i++) if(crops[i]!=null) writeCrop(e,k+"_"+i+"_",crops[i]);
     }
     private static ViewProfile readCrop(SharedPreferences prefs,String k) {
         if(!prefs.contains(k+"span")) return null;

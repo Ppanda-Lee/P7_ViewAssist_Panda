@@ -13,7 +13,7 @@ final class ViewGesture {
         return true;
     }
     static ViewProfile adjust(ViewProfile p,boolean mirror,double dx,double scale) {
-        return adjust(p,mirror,dx,scale,ViewProfile.MIN_SPAN,ViewProfile.MAX_SPAN);
+        return adjust(p,mirror,dx,scale,ViewProfile.MIN_SPAN,p.raw()?ViewProfile.RAW_SPAN:ViewProfile.MAX_SPAN);
     }
     private static ViewProfile adjust(ViewProfile p,boolean mirror,double dx,double scale,int low,int high) {
         int x=ViewProfile.clamp(p.x+(int)Math.round(p.span*(mirror?dx:-dx)),-200,200);
@@ -31,7 +31,7 @@ final class ViewGesture {
             } else {
                 double angle=Math.toRadians(p.degrees(left));
                 SideView.Footprint f=new SideView.Footprint(Math.cos(angle),Math.sin(angle),w,h);
-                width=Math.min(ViewProfile.MAX_SPAN,(int)f.limit);
+                width=Math.min(p.raw()?ViewProfile.RAW_SPAN:ViewProfile.MAX_SPAN,(int)f.limit);
                 int span=Math.min(width,p.span);
                 x=Math.min(200,(int)f.maxX(span));
                 y=Math.min(110,(int)f.maxY(span));

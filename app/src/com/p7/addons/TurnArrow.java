@@ -86,7 +86,7 @@ public final class TurnArrow extends Drawable implements Runnable {
         SharedPreferences prefs=host.getContext().getSharedPreferences("cameraassist",0);
         arrow.onLeft=ArrowStyle.onLeft(arrow.left,
                 prefs.getBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,false),
-                prefs.getBoolean(BranchFisheyeHook.KEY_MIRROR,false));
+                ProfileStore.mirror(prefs,arrow.left));
         placeControls(host,true,arrow.onLeft);
         position(host,label);
     }

@@ -3,13 +3,20 @@ package com.p7.addons;
 /** Coordinates use source pixels relative to the centre of a physical quadrant. */
 final class ViewProfile {
     // Preserve historical IDs for upgrades without offering those presets again.
-    static final String[] NAMES = {"原有取景","原有取景","原有取景","原有取景","已微调","中后视野","后视镜视野"};
+    static final String[] NAMES = {"原有取景","原有取景","原有取景","原有取景","已微调","中后视野","后视镜视野","原生鱼眼"};
+    static final int RAW = 7; // Independent warning window only, no roll or lens correction.
+    static final int RAW_SPAN = 625; // 16:9 with a 4 px guard inside the quadrant.
+    boolean raw() { return preset==RAW; }
+    static ViewProfile raw(int x,int span) {
+        return new ViewProfile(RAW,x,0,0,span,0,false,false);
+    }
     static final int ROAD = 6;
     static final int CUSTOM = 4;
     static final int REAR = 5;
     static final int NEAR = 3;
     static final int MIN_SPAN=200, MIN_ROAD_STORAGE=32, MAX_SPAN=520;
     int family() {
+        if(raw()) return RAW;
         if(road) return ROAD;
         return preset==REAR || preset==CUSTOM ? REAR : -1;
     }
@@ -21,12 +28,12 @@ final class ViewProfile {
     }
 
     ViewProfile(int preset, int x, int y, int rotation, int span, int correction, boolean road) {
-        this(preset,x,y,rotation,span,correction,road,preset==0 || preset==REAR);
+        this(preset,x,y,rotation,span,correction,road,preset==0);
     }
 
     ViewProfile(int preset,int x,int y,int rotation,int span,int correction,boolean road,boolean presetRoll) {
         this.road = road;
-        // The rear calibration has a half-tenth that the rotation slider
+        // The legacy rear calibration has a half-tenth that the rotation slider
         // cannot represent. Never infer it from a saved custom slider value.
         this.presetRoll = !road && presetRoll;
         this.preset = clamp(preset, 0, NAMES.length - 1);
@@ -34,7 +41,7 @@ final class ViewProfile {
         this.y = clamp(y, -110, 110);
         this.rotation = clamp(rotation, -350, 350);
         // Preserve valid narrow edge edits when reloading either window.
-        this.span = clamp(span, road?MIN_ROAD_STORAGE:MIN_SPAN, MAX_SPAN);
+        this.span = clamp(span, road?MIN_ROAD_STORAGE:MIN_SPAN, raw()?RAW_SPAN:MAX_SPAN);
         this.correction = clamp(correction, -1, 100);
     }
 
@@ -46,10 +53,14 @@ final class ViewProfile {
         // on the mirrored left display. Saved custom angles bypass presets.
         int trim = left ? -15 : 0;
         switch (index) {
+            case RAW: return raw(0,RAW_SPAN);
             case 0: return new ViewProfile(0, sign*119, -8, -sign*162+trim, 350, -1);
             case 2: return new ViewProfile(2, sign*138, -23, -sign*125+trim, 302, -1);
             case NEAR: return new ViewProfile(NEAR, sign*56, 48, -sign*100+trim, 316, -1);
-            case REAR: return new ViewProfile(REAR, sign*92, 0, -sign*162+trim, 388, -1);
+            // 12/23 owner's pre-mirror angles. Use the effective Ce2.1.6 crop,
+            // rounded inward to the editor's whole-pixel limits.
+            case REAR: return left ? new ViewProfile(REAR,-100,23,80,400,73)
+                                   : new ViewProfile(REAR,102,4,-61,403,-1);
             // Ce2.1.8: the left rear-view mirror uses the wider lens region and
             // a left-only vertical-line correction in RoadLens.  Keep the
             // accepted right-hand view exactly as it was.
@@ -64,12 +75,13 @@ final class ViewProfile {
     }
 
     ViewProfile edited(int x,int y,int rotation,int span,int correction) {
+        if(raw()) return raw(x,span);
         return new ViewProfile(CUSTOM,x,y,rotation,span,correction,road,
                 presetRoll && rotation==this.rotation);
     }
 
     boolean sameView(ViewProfile other) {
-        return x==other.x && y==other.y && rotation==other.rotation &&
+        return raw()==other.raw() && x==other.x && y==other.y && rotation==other.rotation &&
                 span==other.span && correction==other.correction && road==other.road
                 && presetRoll==other.presetRoll && wide()==other.wide();
     }
@@ -78,6 +90,7 @@ final class ViewProfile {
         return presetRoll ? (left ? 14.65 : -16.15) : rotation / 10.0;
     }
 
+    double aspect() { return raw()?16.0/9.0:SideView.aspect(wide()); }
     boolean wide() { return preset != 0; }
 
     // Without the projection shader keep the chosen rearward crop in the

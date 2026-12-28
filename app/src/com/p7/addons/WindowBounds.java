@@ -9,7 +9,10 @@ final class WindowBounds {
         sw=w; sh=h; rail=w==2400 && h==1200?120:0;
     }
     int width(int requested,boolean wide,boolean dual) {
-        int max=Math.min(sw-rail,(int)((sh-rail)*SideView.aspect(wide)));
+        return width(requested,wide,dual,SideView.aspect(wide));
+    }
+    int width(int requested,boolean wide,boolean dual,double aspect) {
+        int max=Math.min(sw-rail,(int)((sh-rail)*aspect));
         if(dual) max=Math.min(max,(sw-SideView.GAP)/2-rail);
         int fallback=SideView.width(wide,sw,sh,dual);
         return ViewProfile.clamp(requested<=0?fallback:requested,Math.min(440,max),max);
@@ -18,7 +21,10 @@ final class WindowBounds {
         return Math.abs(value-edge)<=18?edge:value;
     }
     Box fit(int x,int y,int requested,boolean wide,boolean left,boolean dual,boolean magnet) {
-        int w=width(requested,wide,dual), h=(int)Math.round(w/SideView.aspect(wide));
+        return fit(x,y,requested,wide,left,dual,magnet,SideView.aspect(wide));
+    }
+    Box fit(int x,int y,int requested,boolean wide,boolean left,boolean dual,boolean magnet,double aspect) {
+        int w=width(requested,wide,dual,aspect), h=(int)Math.round(w/aspect);
         int min=dual&&!left?(sw+SideView.GAP)/2:rail;
         int max=(dual&&left?(sw-SideView.GAP)/2:sw)-w, bottom=sh-rail-h;
         if(magnet) {

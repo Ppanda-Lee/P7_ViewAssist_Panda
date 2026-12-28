@@ -9,7 +9,7 @@ final class WindowDraft {
     static final String[] MODES={"左打灯","右打灯","左打灯 ＋ 右侧预警","右打灯 ＋ 左侧预警","双闪"};
     private final Box[] saved=new Box[7];
     private final boolean[] changed=new boolean[7];
-    private final ViewProfile[][] crops=new ViewProfile[2][3];
+    private final ViewProfile[][] crops=new ViewProfile[2][4];
     private final ViewProfile[] main=new ViewProfile[2], warning=new ViewProfile[2];
     private final boolean[] cropChanged=new boolean[2], mainChanged=new boolean[2];
     private final int[] remembered=new int[2];
@@ -28,7 +28,7 @@ final class WindowDraft {
             main[i]=ProfileStore.load(p,left);
             warning[i]=ProfileStore.warning(p,left);
             remembered[i]=ProfileStore.remembered(p,left);
-            for(int choice=1;choice<=2;choice++) crops[i][choice]=ProfileStore.independent(p,left,choice);
+            for(int choice=1;choice<=3;choice++) crops[i][choice]=ProfileStore.independent(p,left,choice);
             if(warning[i]!=null) crops[i][choice(i)]=warning[i];
             saved[i]=BranchFisheyeHook.primaryPosition(p,w,h,left,false);
             saved[i+4]=BranchFisheyeHook.dualPosition(p,w,h,left);
@@ -52,17 +52,17 @@ final class WindowDraft {
                 choose(i,0);
             } else if(warning[i]==null) {
                 int saved=remembered[i];
-                choose(i,saved==1 || saved==2 ? saved : (main[i].road?1:2));
+                choose(i,saved>=1 && saved<=3 ? saved : (main[i].road?1:2));
             }
         }
     }
     int choice(int side) {
-        return warning[side]==null?0:warning[side].road?1:2;
+        return warning[side]==null?0:warning[side].raw()?3:warning[side].road?1:2;
     }
     void choose(int side,int option) {
-        if(option<0 || option>2 || option==choice(side)) return;
+        if(option<0 || option>3 || option==choice(side)) return;
         if(option>0 && crops[side][option]==null) {
-            int id=ViewGesture.MODES[option-1];
+            int id=ProfileStore.warningMode(option);
             ViewProfile seed=main[side].family()==id?main[side]:ViewProfile.preset(id,side==0);
             crops[side][option]=seed.asCustom();
         }
@@ -119,15 +119,52 @@ final class WindowDraft {
     String title(int slot) {
         return (left(slot)?"左":"右")+(mode==4?"双闪":slot==1?"预警副窗":"打灯主窗");
     }
+    // Keep the geometry transient while touching. Applying avoidance here
+    // would move the window away from the pointer or flip the other window.
+    private int dragSlot=-1;
+    private Box moving,parked,initial;
+    void dragTo(int slot,int x,int y,int width) {
+        if(dragSlot<0) {
+            initial=box(slot);
+            parked=count()==2?box(1-slot):null;
+            dragSlot=slot;
+        }
+        if(slot!=dragSlot) return;
+        // A smart placement can be smaller than the manual resize minimum.
+        // Preserve its size under the finger until the user actually resizes.
+        if(width==initial.w && width<440 && mixed() && slot==1) {
+            moving=new Box(ViewProfile.clamp(x,bounds.rail,bounds.sw-width),
+                    ViewProfile.clamp(y,0,bounds.sh-bounds.rail-initial.h),width,initial.h);
+            return;
+        }
+        ViewProfile v=profile(slot);
+        moving=bounds.fit(x,y,width,v.wide(),left(slot),mode==4,false,v.aspect());
+    }
+    boolean finishDrag(int slot,boolean cancel) {
+        if(slot<0 || dragSlot!=slot) return false;
+        dragSlot=-1;
+        if(!cancel) {
+            if(slot==0 && mixed() && !smart && saved[id(1)].x<0) {
+                saved[id(1)]=parked;
+                changed[id(1)]=true;
+            }
+            move(slot,moving.x,moving.y,moving.w);
+            modified=true;
+        }
+        moving=parked=initial=null;
+        return true;
+    }
+    void cancelDrag() { finishDrag(dragSlot,true); }
     Box box(int slot) {
+        if(dragSlot>=0) return slot==dragSlot?moving:parked;
         Box b=saved[id(slot)];
         boolean isWide=wide(slot);
-        if(mixed() && slot==1) return new WarningPlacement(bounds.sw,bounds.sh,box(0),isWide,b.w).place(b.x,b.y,smart);
+        if(mixed() && slot==1) return new WarningPlacement(bounds.sw,bounds.sh,box(0),profile(slot),b.w).place(b.x,b.y,smart);
         return bounds.fit(b.x,b.y,b.w,isWide,left(slot),mode==4,false);
     }
     void move(int slot,int x,int y,int width) {
         int id=id(slot);
-        saved[id]=bounds.fit(x,y,width,wide(slot),left(slot),mode==4,true);
+        saved[id]=bounds.fit(x,y,width,wide(slot),left(slot),mode==4,true,profile(slot).aspect());
         changed[id]=true;
         if(id<2 || id==6) last=id;
     }

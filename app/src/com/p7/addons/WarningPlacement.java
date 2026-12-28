@@ -21,12 +21,20 @@ final class WarningPlacement {
     final Box main;
     final boolean wide;
     final int preferred;
+    final double aspect;
 
     WarningPlacement(int width, int height, Box main, boolean wide) {
         this(width,height,main,wide,0);
     }
     WarningPlacement(int width, int height, Box main, boolean wide,int requested) {
-        preferred=new WindowBounds(width,height).width(requested,wide,false);
+        this(width,height,main,wide,requested,SideView.aspect(wide));
+    }
+    WarningPlacement(int width,int height,Box main,ViewProfile profile,int requested) {
+        this(width,height,main,profile.wide(),requested,profile.aspect());
+    }
+    private WarningPlacement(int width,int height,Box main,boolean wide,int requested,double aspect) {
+        this.aspect=aspect;
+        preferred=new WindowBounds(width,height).width(requested,wide,false,aspect);
         this.width=width;
         this.height=height;
         this.main=main;
@@ -41,7 +49,6 @@ final class WarningPlacement {
 
     Box place(int x,int y,boolean smart) {
         int w=preferred;
-        double aspect=SideView.aspect(wide);
         int h=(int)Math.round(w/aspect);
         if(x<0 || y<0) {
             x=main.x+main.w/2<(width+inset)/2 ? width-w:inset;
@@ -68,7 +75,6 @@ final class WarningPlacement {
 
     Box place(int x, int y) {
         int w = preferred;
-        double aspect = SideView.aspect(wide);
         int h = (int)Math.round(w / aspect);
         int left = main.x - SideView.GAP - inset;
         int right = width - main.x - main.w - SideView.GAP;

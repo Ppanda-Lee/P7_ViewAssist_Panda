@@ -83,9 +83,22 @@ public class TurnViewChecks {
         for(boolean left:new boolean[]{true,false}) {
             ViewProfile p=ViewProfile.preset(ViewProfile.REAR,left);
             SideView v=new SideView(p,left,826,518);
-            check(ViewProfile.CUSTOM==4 && p.span==388 && p.y==0 && v.cy==540 &&
-                    Math.abs(v.cx-(left?228:1052))<.001 &&
-                    p.degrees(left)==(left?14.65:-16.15),"rear crop");
+            check(ViewProfile.CUSTOM==4 && p.span==(left?400:403) && p.y==(left?23:4) &&
+                    v.cy==(left?563:544) && v.cx==(left?220:1062) &&
+                    p.degrees(left)==(left?8.0:-6.1) && !p.presetRoll,"rear crop");
+            check(p.correction==(left?73:-1) && p.strength(0)==0,"rear correction");
+            for(int level=1;level<=3;level++)
+                check(p.strength(level)==(left?175:level*70),"rear correction level");
+            ViewProfile dec23=new ViewProfile(ViewProfile.CUSTOM,left?-154:125,left?31:4,
+                    left?80:-61,left?400:403,left?73:-1);
+            for(int w=440;w<=1722;w++) {
+                int h=(int)Math.round(w/p.aspect());
+                ViewGesture.Limits limits=new ViewGesture.Limits(p,left,w,h,p.strength(1));
+                check(p.sameView(limits.fit(p)),"preset outside sliders at "+w);
+                SideView old=new SideView(dec23,left,w,h), now=new SideView(p,left,w,h);
+                check(Math.abs(old.cx-now.cx)<1 && Math.abs(old.cy-now.cy)<1.25
+                        && old.scale==now.scale,"changed December framing");
+            }
         }
     }
 }
