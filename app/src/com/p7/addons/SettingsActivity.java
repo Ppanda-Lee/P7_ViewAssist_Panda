@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.widget.ImageView;
-import android.content.ClipData;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.DialogInterface;
@@ -283,6 +282,11 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if(updateState==UPDATE_READY && (openedSettings || openedInstaller)) {
+            installStatus(openedSettings?(UpdateInstaller.allowed(this)?"授权成功，请点击安装更新。":"未获得安装权限，可改用其他方式。")
+                    :"已返回更新页。如未完成安装，可重试或换用其他方式。");
+            openedSettings=openedInstaller=false;
+        }
         if (themeWatcher==null) themeWatcher=new NightMode.Watcher(this, () -> {
             if (pollerRunning && !isFinishing()) maybeRecreateForNightMode();
         });
@@ -839,7 +843,7 @@ public final class SettingsActivity extends Activity {
         updateProgressText=updateSourceHint=null;
         updateProgressBar=null;
         updateAction=updateInstall=updateDelete=updateMirrorButton=updateDirectButton=null;
-        updateProgressBox=updateReadyRow=updateSourceRow=null;
+        updateProgressBox=updateReadyRow=updateSourceRow=installOptions=null;
         java.util.Arrays.fill(viewSummary,null);
         java.util.Arrays.fill(sideMode,null);
         java.util.Arrays.fill(viewAction,null);
@@ -3608,6 +3612,22 @@ public final class SettingsActivity extends Activity {
         deleteLp.leftMargin = dp(6);
         updateReadyRow.addView(updateDelete, deleteLp);
         card.addView(updateReadyRow);
+        installOptions=new LinearLayout(this);
+        installOptions.setOrientation(LinearLayout.VERTICAL);
+        card.addView(installOptions);
+        Button adb=makeButton("本机 ADB 授权并安装",false);
+        adb.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.ADB));
+        installOptions.addView(adb,-1,dp(52));
+        LinearLayout alternatives=new LinearLayout(this);
+        alternatives.setPadding(0,dp(8),0,0);
+        Button helper=makeButton("鹏友助手安装",false);
+        helper.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.HELPER));
+        alternatives.addView(helper,new LinearLayout.LayoutParams(installLp));
+        Button save=makeButton("保存到下载",false);
+        save.setOnClickListener(v->requestUpdateInstall(UpdateInstaller.SAVE));
+        alternatives.addView(save,new LinearLayout.LayoutParams(deleteLp));
+        installOptions.addView(alternatives);
+
 
         updateNotesTitle = settingText("", layout.bodySize, cText, true);
         updateNotesTitle.setPadding(0, dp(14), 0, dp(2));
@@ -3669,6 +3689,7 @@ public final class SettingsActivity extends Activity {
     private void checkForUpdates() {
         if (updateBusy) return;
         updateBusy = true;
+        installMessage=""; openedInstaller=openedSettings=false;
         updateState = UPDATE_CHECKING;
         updateError = "";
         updateErrorIsDownload = false;
@@ -3792,6 +3813,7 @@ public final class SettingsActivity extends Activity {
         updateProgressBar.setIndeterminate(false);
         updateProgressBar.setProgress(0);
         updateReadyRow.setVisibility(View.GONE);
+        installOptions.setVisibility(View.GONE);
         updateNotesTitle.setVisibility(View.GONE);
         updateNotes.setVisibility(View.GONE);
         updateAction.setText("检查更新");
@@ -3861,9 +3883,17 @@ public final class SettingsActivity extends Activity {
             updateSub.setText("当前 " + ReleaseInfo.VERSION + "  →  最新 " + updateLatest.tag
                     + "  ·  versionCode " + updateLatest.versionCode);
             updateStatus.setTextColor(green());
-            updateStatus.setText("SHA-256 通过  ·  p7va 签名通过\n下载来源："
-                    + (updateDownload.usedMirror ? "gh-proxy.org 镜像" : "GitHub 直连")
-                    + "  ·  大小 " + updateKb(updateDownload.file.length()));
+            boolean allowed=UpdateInstaller.allowed(this);
+            updateInstall.setText(allowed?"安装更新":"系统授权");
+            updateInstall.setEnabled(!updateBusy);
+            updateDelete.setEnabled(!updateBusy);
+            installOptions.setVisibility(updateBusy?View.GONE:View.VISIBLE);
+            installOptions.getChildAt(0).setVisibility(allowed?View.GONE:View.VISIBLE);
+            updateStatus.setTextColor(cText);
+            updateStatus.setText("已核验安装包和签名  ·  "+updateKb(updateDownload.file.length())
+                    +"  ·  "+(updateDownload.usedMirror?"镜像":"直连")
+                    +(allowed?"":"\n本机 ADB 授权会允许本应用安装未知应用，仍需确认安装。")
+                    +(installMessage.isEmpty()?"":"\n"+installMessage));
             updateAction.setText("重新检查");
             updateReadyRow.setVisibility(View.VISIBLE);
             updateNotesTitle.setText("更新说明 · " + updateLatest.tag);
@@ -3901,45 +3931,84 @@ public final class SettingsActivity extends Activity {
                 : "仅使用 GitHub 直连，不经过镜像");
     }
 
+    private LinearLayout installOptions;
+    private String installMessage="";
+    private boolean openedSettings, openedInstaller;
+
+    private void installStatus(String message) {
+        installMessage=message;
+        appendLog("软件更新 · "+message);
+        renderUpdatePanel();
+    }
+
+    private void openInstallSettings() {
+        if(updateBusy || updateState!=UPDATE_READY) return;
+        openedSettings=UpdateInstaller.openSettings(this);
+        installStatus(openedSettings?"已请求系统授权页。若未跳转，请选择本机 ADB 授权、鹏友助手或保存到下载。"
+                :"车机没有可用的授权页，请选择本机 ADB 授权、鹏友助手或保存到下载。");
+    }
+
     private void requestUpdateInstall() {
-        if (updateBusy || updateDownload == null || updateLatest==null) return;
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("允许安装更新")
-                    .setMessage("更新包已通过校验。还需要允许“P7全视影像”安装未知应用。\n\n请到系统设置授权后返回本页，再点「安装更新」。")
-                    .setPositiveButton("去授权", (dialog, which) -> openUnknownSourcesSettings())
-                    .setNegativeButton("稍后", null)
-                    .show();
+        requestUpdateInstall(UpdateInstaller.SYSTEM);
+    }
+
+    private void requestUpdateInstall(int method) {
+        if(updateBusy || updateState!=UPDATE_READY || updateDownload==null || updateLatest==null) return;
+        if(method==UpdateInstaller.SYSTEM && !UpdateInstaller.allowed(this)) {
+            openInstallSettings();
             return;
         }
+        openedSettings=openedInstaller=false;
         final AppUpdater.Download selected=updateDownload;
         final AppUpdater.Release release=updateLatest;
+        final String host=prefs.getString(K_HOST,"127.0.0.1").trim();
+        final int port=prefs.getInt(K_PORT,5050);
         updateBusy=true;
-        updateState=UPDATE_VERIFYING;
-        renderUpdatePanel();
-        new Thread(() -> {
+        installStatus(method==UpdateInstaller.ADB?"正在复核安装包并请求本机 ADB 授权…":
+                method==UpdateInstaller.SAVE?"正在复核并保存到 Download…":"正在复核安装包与签名…");
+        new Thread(()->{
+            boolean verified=false;
             try {
-                AppUpdater.verifyInstalledPackage(getApplicationContext(),selected.file,release);
-                runOnUiThread(() -> {
-                    if (isDestroyed() || isFinishing()) return;
+                Context app=getApplicationContext();
+                AppUpdater.verifyInstalledPackage(app,selected.file,release);
+                verified=true;
+                if(method==UpdateInstaller.ADB) UpdateInstaller.authorizeLocal(app,host,port);
+                String saved=method==UpdateInstaller.SAVE?UpdateInstaller.save(app,selected.file,release):null;
+                runOnUiThread(()->{
+                    if(isDestroyed() || isFinishing()) return;
                     updateBusy=false;
-                    updateState=UPDATE_READY;
-                    renderUpdatePanel();
-                    if (currentTab==SettingsLayout.UPDATE_TAB && hasWindowFocus()) launchUpdateInstaller(selected.file);
+                    if(saved!=null) {installStatus(saved);return;}
+                    if(currentTab!=SettingsLayout.UPDATE_TAB || !hasWindowFocus()) {
+                        installStatus("校验通过。请在更新页重新点击安装，确认系统提示。");
+                        return;
+                    }
+                    boolean helper=method==UpdateInstaller.HELPER;
+                    if(!helper && !UpdateInstaller.allowed(this)) {
+                        installStatus("尚未获得安装权限，请重新授权或选择其他安装方式。");
+                        return;
+                    }
+                    openedInstaller=UpdateInstaller.launch(this,selected.file,helper);
+                    String target=helper?"鹏友助手":"系统安装器";
+                    installStatus(openedInstaller?"已请求"+target+"，请在车机上确认更新。若没有弹窗，可换用其他安装方式。":
+                            target+"不可用，请尝试其他方式或保存到下载后手动安装。");
                 });
-            } catch (Exception failure) {
-                runOnUiThread(() -> {
-                    if (isDestroyed() || isFinishing()) return;
+            } catch(Exception failure) {
+                final boolean badPackage=!verified;
+                runOnUiThread(()->{
+                    if(isDestroyed() || isFinishing()) return;
                     updateBusy=false;
-                    updateDownload=null;
-                    updateState=UPDATE_ERROR;
-                    updateErrorIsDownload=true;
-                    updateError="安装前校验失败：" + updateErrorDetail(failure);
-                    renderUpdatePanel();
+                    if(badPackage) {
+                        updateDownload=null;
+                        updateState=UPDATE_ERROR;
+                        updateErrorIsDownload=true;
+                        updateError="安装前校验失败："+updateErrorDetail(failure);
+                        renderUpdatePanel();
+                    } else installStatus("操作未完成："+updateErrorDetail(failure)+"。可重试或更换安装方式。");
                 });
             }
-        }, "P7UpdateVerify").start();
+        },"P7UpdateInstall").start();
     }
+
 
     private void deleteReadyUpdate() {
         if (updateBusy || updateDownload == null) return;
@@ -3959,42 +4028,6 @@ public final class SettingsActivity extends Activity {
         renderUpdatePanel();
     }
 
-    private void openUnknownSourcesSettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (RuntimeException e) {
-            try {
-                startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
-            } catch (RuntimeException ignored) {
-                Toast.makeText(this, "请到系统设置中允许本应用安装未知应用", Toast.LENGTH_LONG).show();
-            }
-        }
-    }
-
-    private void launchUpdateInstaller(File file) {
-        Uri uri = UpdateFileProvider.uriFor(this, file);
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(uri, "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.setClipData(ClipData.newRawUri("更新安装包", uri));
-        intent.setPackage("com.android.packageinstaller");
-        try {
-            grantUriPermission("com.android.packageinstaller", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(intent);
-            appendLog("已打开系统安装器：" + file.getName());
-        } catch (RuntimeException e) {
-            try {
-                intent.setPackage(null);
-                startActivity(intent);
-                appendLog("已打开系统安装器：" + file.getName());
-            } catch (RuntimeException second) {
-                new AlertDialog.Builder(this).setTitle("无法打开系统安装器")
-                        .setMessage(updateErrorDetail(second))
-                        .setPositiveButton("知道了", null).show();
-            }
-        }
-    }
 
     private void openCredit(String url) {
         try {

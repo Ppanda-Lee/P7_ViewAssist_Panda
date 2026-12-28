@@ -42,6 +42,10 @@ public final class UpdateFileProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
+        return ParcelFileDescriptor.open(checkedFile(uri),ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private File checkedFile(Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
         if (!AUTHORITY.equals(uri.getAuthority()) || uri.getPathSegments().size()!=1
                 || name == null || !name.matches("[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
@@ -58,13 +62,24 @@ public final class UpdateFileProvider extends ContentProvider {
         } catch (Exception e) {
             throw new FileNotFoundException("bad path");
         }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        return file;
     }
 
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs,
                         String sortOrder) {
-        return null;
+        try {
+            File file=checkedFile(uri);
+            String[] cols=projection!=null?projection:new String[]{"_display_name","_size"};
+            android.database.MatrixCursor cursor=new android.database.MatrixCursor(cols);
+            Object[] row=new Object[cols.length];
+            for(int i=0;i<cols.length;i++) {
+                if("_display_name".equals(cols[i])) row[i]=file.getName().substring(65);
+                if("_size".equals(cols[i])) row[i]=file.length();
+            }
+            cursor.addRow(row);
+            return cursor;
+        } catch(FileNotFoundException e) {return null;}
     }
 
     @Override

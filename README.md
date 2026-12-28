@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**[P2.2.4 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.4)**　安装授权改为页内操作，可选本机 ADB、鹏友助手或保存到下载。旧版卡在「去授权」时请手动覆盖安装本版一次。[详细说明](CHANGELOG.md)
+
 **[P2.2.3 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.3)**　精简窗口布局，放大示意图，将同步开关改名为「副窗同步主窗」。视野菜单以绿底白字标出当前选项。尚未实车验证。[操作说明和分屏效果图](docs/P2.2.3/README.md)
 
 **[P2.2.2 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.2)**　用一个「浮窗同步」开关管理两侧副窗取景。视野菜单与按钮同宽，选中项显示绿色文字。本版还调整了左侧后视镜投影和实时预览恢复逻辑，尚未实车验证。[操作说明和分屏效果图](docs/P2.2.2/README.md)
