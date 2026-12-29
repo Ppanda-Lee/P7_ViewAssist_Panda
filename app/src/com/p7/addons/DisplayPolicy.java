@@ -191,7 +191,8 @@ final class DisplayPolicy {
 
     final Poll lampPoll = new Poll(), vehiclePoll = new Poll();
     private int sampled, active;
-    private boolean verifiedOff;
+    private final OffConfirmation turnOff=new OffConfirmation();
+    final BlindWindows blind=new BlindWindows();
     // The monitor cancels its pending OFF timer on R. Invalidate the service's
     // cached TURN bits even when that timer never delivers the falling edge.
     private int invalidTurns, reverseHeld, levels;
@@ -243,7 +244,7 @@ final class DisplayPolicy {
             darkSince[index]=0;
             if (effectiveGear(now)==3) reverseHeld|=bit;
             active |= bit;
-            verifiedOff = false;
+            turnOff.reset();
         } else {
             levels&=~bit;
             if (darkSince[index]==0 || now-previous>GEAR_WAIT_MS) darkSince[index]=now;
@@ -254,14 +255,45 @@ final class DisplayPolicy {
     // Called only in the monitor's all-off path. A new turn (including a
     // change of side) cancels the pending close in the monitor itself.
     boolean confirmOff(long elapsed) {
-        if (elapsed < 400 || active != 0) verifiedOff=false;
-        else if (sampled != 0) {
-            // The pinned monitor already checked both cached levels. Some
-            // cars only publish the lamp that changed.
-            if (verifiedOff && elapsed >= 1200) return true;
-            verifiedOff = true;
+        return turnOff.confirm(elapsed,active!=0,sampled!=0);
+    }
+
+    // Do not let a lamp sample confirm a warning, or one side confirm the other.
+    static final class OffConfirmation {
+        private boolean verified;
+        void reset() { verified=false; }
+        boolean confirm(long elapsed,boolean active,boolean sampled) {
+            if(elapsed<400 || active) reset();
+            else if(sampled) {
+                if(verified && elapsed>=1200) return true;
+                verified=true;
+            }
+            return false;
         }
-        return false;
+    }
+
+    static final class BlindWindows {
+        static final String KEEP="bsd_video_persistent";
+        private final OffConfirmation[] off={new OffConfirmation(),new OffConfirmation()};
+        private final long[] since={-1,-1};
+        private int shown;
+
+        // Only genuine BSD edges are debounced. DOW and passenger timers stay independent.
+        int update(int raw,boolean auto,boolean keep,boolean blocked,long now) {
+            for(int i=0;i<2;i++) {
+                int bit=1<<i;
+                if(blocked || !auto || keep || (raw&bit)!=0) {
+                    since[i]=-1;
+                    off[i].reset();
+                    shown&=~bit;
+                    if(!blocked && auto && !keep) shown|=raw&bit;
+                } else if((shown&bit)!=0) {
+                    if(since[i]<0) since[i]=now;
+                    if(off[i].confirm(now-since[i],false,true)) shown&=~bit;
+                }
+            }
+            return blocked?0:keep?3:shown;
+        }
     }
 
     synchronized void gearSample(int value, boolean fromLamps, long now) {

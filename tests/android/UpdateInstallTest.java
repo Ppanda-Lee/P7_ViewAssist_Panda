@@ -190,8 +190,8 @@ public class UpdateInstallTest {
         String installed="P7VA-install-"+"a".repeat(32)+".apk";
         String fresh=installed.replace("aaaa","bbbb"), expired=installed.replace("aaaa","cccc");
         long now=System.currentTimeMillis();
-        prefs.edit().putString(installed,"1:"+now+":20206").putString(fresh,"2:"+now+":20207")
-                .putString(expired,"3:"+(now-1000000)+":20207")
+        prefs.edit().putString(installed,"1:"+now+":"+ReleaseInfo.VERSION_CODE).putString(fresh,"2:"+now+":"+(ReleaseInfo.VERSION_CODE+1))
+                .putString(expired,"3:"+(now-1000000)+":"+(ReleaseInfo.VERSION_CODE+1))
                 .putString("P7_VA_P2.2.6.apk","4:0:20206").commit();
         java.util.Set<String> deleted=new java.util.HashSet<>();
         ContentProvider media=new ContentProvider() {

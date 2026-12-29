@@ -193,7 +193,7 @@ public final class SettingsActivity extends Activity {
     private EditText etHost, etPort;
 
     private Switch swLink, swBright, swDewarp;
-    private Switch swHazard, swBsd, swBsdAuto, swBsdAlways, swBsdRed, swPark, swSound;
+    private Switch swHazard, swBsd, swBsdAuto, swBsdKeep, swBsdAlways, swBsdRed, swPark, swSound;
     private TextView parkNote, bsdAlwaysHint;
 
     private final ArrayList<String> logLines = new ArrayList<String>();
@@ -263,6 +263,9 @@ public final class SettingsActivity extends Activity {
             }
         }
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        // The legacy service defaults to true if the key is absent.
+        if(!prefs.contains(K_BSD_AUTO) || prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,false))
+            prefs.edit().putBoolean(K_BSD_AUTO,false).apply();
         ProfileStore.initialize(this);
         applyPalette();
         applySystemBars();
@@ -863,7 +866,7 @@ public final class SettingsActivity extends Activity {
         java.util.Arrays.fill(viewAction,null);
         swHazard = null;
         swBsd = null;
-        swBsdAuto = null;
+        swBsdAuto = swBsdKeep = null;
         swBsdAlways = null;
         swBsdRed = null;
         swPark = null;
@@ -3025,6 +3028,7 @@ public final class SettingsActivity extends Activity {
 
         swBsd = makeSwitch();
         swBsdAuto = makeSwitch();
+        swBsdKeep = makeSwitch();
         swBsdRed = makeSwitch();
         swBsdAlways = makeSwitch();
         swPark = makeSwitch();
@@ -3054,11 +3058,12 @@ public final class SettingsActivity extends Activity {
 
         addSection(content, "影像与声音预警");
         addTileRow(content,
-                makeSwitchTile("盲区预警弹窗", "收到盲区预警时，显示对应侧影像", swBsdAuto),
-                makeSwitchTile("盲区预警红边", "预设视野红边占画面宽度约 8%，跟随镜像", swBsdRed));
+                makeSwitchTile("盲区预警弹窗", "预警时弹出对应侧影像，解除后延时收起", swBsdAuto),
+                makeSwitchTile("盲区影像常显", "持续显示左右影像，原厂影像优先", swBsdKeep));
         addTileRow(content,
-                makeSwitchTile(SettingsLayout.PARK_TITLE, SettingsLayout.PARK_DESCRIPTION, swPark),
+                makeSwitchTile("盲区预警红边", "预设视野红边占画面宽度约 8%，跟随镜像", swBsdRed),
                 makeSwitchTile("变道声音提醒", "收到盲区预警时播放提示音", swSound));
+        addFullWidthTile(content,makeSwitchTile(SettingsLayout.PARK_TITLE, SettingsLayout.PARK_DESCRIPTION, swPark));
         parkNote = settingText("", layout.detailSize, cSub, false);
         parkNote.setPadding(dp(4), dp(10), 0, 0);
         content.addView(parkNote);
@@ -3070,6 +3075,15 @@ public final class SettingsActivity extends Activity {
                         if (suppress) {
                             return;
                         }
+                        if(buttonView==swBsdAuto || buttonView==swBsdKeep) {
+                            boolean auto=swBsdAuto.isChecked() && !(buttonView==swBsdKeep && isChecked);
+                            boolean keep=swBsdKeep.isChecked() && !(buttonView==swBsdAuto && isChecked);
+                            prefs.edit().putBoolean(K_BSD_AUTO,auto)
+                                    .putBoolean(DisplayPolicy.BlindWindows.KEEP,keep).apply();
+                            if(buttonView==swBsdKeep && keep)
+                                Toast.makeText(SettingsActivity.this,"点击任一影像的 × 可退出常显",Toast.LENGTH_SHORT).show();
+                            refreshStates();
+                        }
                         ServiceBridge.applyConfig(SettingsActivity.this,
                                 swBsd.isChecked(), swBsdAlways.isChecked(),
                                 swBsdAuto.isChecked(), swBsdRed.isChecked());
@@ -3079,12 +3093,13 @@ public final class SettingsActivity extends Activity {
         swBsd.setOnCheckedChangeListener(bsdListener);
         swBsdAlways.setOnCheckedChangeListener(bsdListener);
         swBsdAuto.setOnCheckedChangeListener(bsdListener);
+        swBsdKeep.setOnCheckedChangeListener(bsdListener);
         swBsdRed.setOnCheckedChangeListener(bsdListener);
         swPark.setOnCheckedChangeListener((button,enabled) -> {
             if (suppress) return;
             // Publish both flags together before the stock service reloads its DOW state.
             prefs.edit().putBoolean(K_DOW,enabled).putBoolean(PassengerSeatPopup.KEY,enabled).apply();
-            if (!enabled) OverlayGuard.dismissPassenger();
+            if (!enabled) OverlayGuard.cancelPassengerPopup();
             ServiceBridge.setDowAutoOverlay(SettingsActivity.this,enabled);
             appendLog(SettingsLayout.PARK_TITLE + (enabled ? "已开启" : "已关闭"));
             refreshStates();
@@ -3380,7 +3395,8 @@ public final class SettingsActivity extends Activity {
             }
             if (swBsd != null) {
                 swBsd.setChecked(prefs.getBoolean(K_BSD, false));
-                swBsdAuto.setChecked(prefs.getBoolean(K_BSD_AUTO, true));
+                swBsdAuto.setChecked(prefs.getBoolean(K_BSD_AUTO, false));
+                swBsdKeep.setChecked(prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,false));
                 swBsdRed.setChecked(prefs.getBoolean(K_BSD_RED, true));
                 swBsdAlways.setChecked(prefs.getBoolean(K_BSD_ALWAYS, false));
                 swBsdAlways.setEnabled(swBsd.isChecked());
@@ -3404,6 +3420,8 @@ public final class SettingsActivity extends Activity {
 
     /** 刷新动态状态；若因车机昼夜变化重建了界面，返回 true。 */
     private boolean refreshDynamic() {
+        if(swBsdKeep!=null && swBsdKeep.isChecked()!=prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,false))
+            refreshStates();
         boolean active = ServiceBridge.isLinkActive();
         long now = System.currentTimeMillis();
         if (!linkEnabling && now - lastLinkToggleAt > 2500L) {
@@ -3613,7 +3631,7 @@ public final class SettingsActivity extends Activity {
         ServiceBridge.applyConfig(this,
                 prefs.getBoolean(K_BSD, false),
                 prefs.getBoolean(K_BSD_ALWAYS, false),
-                prefs.getBoolean(K_BSD_AUTO, true),
+                prefs.getBoolean(K_BSD_AUTO, false),
                 prefs.getBoolean(K_BSD_RED, true));
         final String grantHost = host;
         final int grantPort = port;
@@ -3771,9 +3789,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 停车后点「立即安装」，主用户优先在 Download 创建临时副本，复核后通过本机 ADB 请求系统安装确认。\n\n"
-                + "• 确定未启动时尝试交给已验证的鹏友助手。取消或结果不明时不重复弹窗。\n\n"
-                + "• 可在「更多安装方式」中手动选择安装或保存到 Download。影像和窗口设置不变。";
+        String notes="• 「盲区预警弹窗」与「盲区影像常显」只能开启一项，也可以都关闭。\n\n"
+                + "• 盲区预警时亮起琥珀色标识，解除后自动弹窗按打灯规则延时收起。\n\n"
+                + "• 双侧常显时原厂影像优先。点击任一窗口的 × 可退出常显。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
                 .setMessage(notes).setPositiveButton("关闭",null).show();
     }

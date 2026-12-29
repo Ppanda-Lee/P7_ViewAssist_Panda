@@ -57,14 +57,55 @@ public final class OverlayGuard {
         DisplayPolicy p=signals;
         if (p!=null) p.vehicleFinish(now());
     }
+    private static volatile boolean persistent;
+    private static int warningMask;
+    private static java.lang.ref.WeakReference<View> mainHost,otherHost;
+    static boolean persistentViews() { return persistent; }
+    static boolean warningActive(boolean left) { return (warningMask & (left?1:2))!=0; }
+    private static void setWarnings(int mask) {
+        if(mask==warningMask) return;
+        warningMask=mask;
+        if(mainHost!=null) TurnArrow.refresh(mainHost.get());
+        if(otherHost!=null) TurnArrow.refresh(otherHost.get());
+    }
+
     public static int mergePassenger(Context service,boolean left,boolean right) {
         DisplayPolicy p=signals;
-        if (p==null || serviceRef!=service) return (left?1:0) | (right?2:0);
-        boolean enabled=service.getSharedPreferences("cameraassist", Context.MODE_PRIVATE)
-                .getBoolean(PassengerSeatPopup.KEY,false);
-        return p.mergePassenger(left,right,enabled,now());
+        int original=(left?1:0)|(right?2:0);
+        if (p==null || serviceRef!=service) return original;
+        SharedPreferences prefs=service.getSharedPreferences("cameraassist", Context.MODE_PRIVATE);
+        long t=now();
+        int raw=0;
+        try {
+            raw=(field(service,"rawBsdLeft").getBoolean(service)?1:0)
+                    |(field(service,"rawBsdRight").getBoolean(service)?2:0);
+        } catch(ReflectiveOperationException | RuntimeException ignored) {}
+        boolean keep=prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,false);
+        if(persistent!=keep) {
+            persistent=keep;
+            hiddenSide=hiddenType=null;
+        }
+        boolean blocked=!check(service).isEmpty();
+        setWarnings(blocked?0:raw);
+        int windows=p.blind.update(raw&original,prefs.getBoolean("bsd_auto_overlay",false),keep,blocked,t);
+        int requested=p.mergePassenger(left,right,prefs.getBoolean(PassengerSeatPopup.KEY,false),t);
+        // Synthetic visibility must never enter the raw warning, red edge or sound channels.
+        return requested | windows;
+    }
+
+    private static boolean exitPersistent() {
+        if(!persistent || !(serviceRef instanceof Context)) return false;
+        ((Context)serviceRef).getSharedPreferences("cameraassist",0).edit()
+                .putBoolean(DisplayPolicy.BlindWindows.KEEP,false).apply();
+        persistent=false;
+        hiddenSide=hiddenType=null;
+        return true;
     }
     public static void dismissPassenger() {
+        exitPersistent();
+        cancelPassengerPopup();
+    }
+    static void cancelPassengerPopup() {
         DisplayPolicy p=signals;
         if (p!=null) p.dismissPassenger();
     }
@@ -195,6 +236,7 @@ public final class OverlayGuard {
     }
     public static void editorDone(View view) { corner(view,true); }
     public static void primaryAdded(View host) {
+        mainHost=new java.lang.ref.WeakReference<>(host);
         OverlayCorners.applyWindow(host);
         prepareLabel(host);
         primaryPanel.prepare(host);
@@ -202,6 +244,7 @@ public final class OverlayGuard {
         TurnArrow.refresh(host);
     }
     public static void secondaryAdded(Object service,View host) {
+        otherHost=new java.lang.ref.WeakReference<>(host);
         OverlayCorners.applyWindow(host);
         prepareLabel(host);
         secondaryPanel.prepare(host);
@@ -213,6 +256,7 @@ public final class OverlayGuard {
         close.setContentDescription("关闭副窗");
         close.setOnClickListener(v->{
             try {
+                if(exitPersistent()) return;
                 hiddenSide=(String)field(service,"slotSSide").get(service);
                 hiddenType=(String)field(service,"slotSType").get(service);
                 invoke(service,"evaluateSlots","secondary_close");
@@ -254,6 +298,9 @@ public final class OverlayGuard {
     }
 
     public static void end() {
+        mainHost=otherHost=null;
+        warningMask=0;
+        persistent=false;
         hiddenSide=hiddenType=null;
         LivePreview.bind(null);
         primaryPanel.run();

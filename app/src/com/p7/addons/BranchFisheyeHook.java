@@ -73,7 +73,8 @@ public final class BranchFisheyeHook {
     /** Called before slot comparison. Do not reorder hazards or two warnings. */
     public static boolean assignPair(Object service, String primary, String secondary) {
         boolean swap = WarningPlacement.swap(primary,secondary);
-        stateOf(service).turnWithWarning = swap || WarningPlacement.swap(secondary,primary);
+        stateOf(service).turnWithWarning = !OverlayGuard.persistentViews()
+                && (swap || WarningPlacement.swap(secondary,primary));
         return swap;
     }
 
