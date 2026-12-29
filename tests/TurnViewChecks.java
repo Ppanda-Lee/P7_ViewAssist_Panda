@@ -80,24 +80,38 @@ public class TurnViewChecks {
     }
     public static void main(String[] args) {
         meter(); layout();
+        // A ramp measured in source pixels catches a backwards shift or a
+        // false "improvement" caused by zooming into the same field.
+        int[] ramp=new int[1280*720];
+        for(int y=360;y<720;y++) for(int x=0;x<640;x++) {
+            ramp[y*1280+x]=Math.min(x,255);
+            ramp[y*1280+x+640]=Math.min(639-x,255);
+        }
         for(boolean left:new boolean[]{true,false}) {
             ViewProfile p=ViewProfile.preset(ViewProfile.REAR,left);
             SideView v=new SideView(p,left,826,518);
-            check(ViewProfile.CUSTOM==4 && p.span==(left?400:403) && p.y==(left?23:4) &&
-                    v.cy==(left?563:544) && v.cx==(left?220:1062) &&
-                    p.degrees(left)==(left?8.0:-6.1) && !p.presetRoll,"rear crop");
-            check(p.correction==(left?73:-1) && p.strength(0)==0,"rear correction");
+            check(ViewProfile.CUSTOM==4 && p.span==392 && p.y==(left?18:4) &&
+                    v.cy==(left?558:544) && v.cx==(left?213:1069) &&
+                    p.degrees(left)==(left?6.1:-4.8) && !p.presetRoll,"rear crop");
+            check(p.rearFit && p.correction==(left?78:56) && p.strength(0)==0,"rear correction");
             for(int level=1;level<=3;level++)
-                check(p.strength(level)==(left?175:level*70),"rear correction level");
+                check(p.strength(level)==(left?187:134),"rear correction level");
             ViewProfile dec23=new ViewProfile(ViewProfile.CUSTOM,left?-154:125,left?31:4,
                     left?80:-61,left?400:403,left?73:-1);
+            SideView old=new SideView(dec23,left,826,518);
+            for(int j=0;j<518;j++) {
+                double x=left?1-.5/826:.5/826,y=(j+.5)/518;
+                int before=old.sample(ramp,left,true,dec23.strength(1),x,y)&255;
+                int after=v.sample(ramp,left,true,p.strength(1),x,y)&255;
+                check(before-after>=(left?29:6) && after>3,"rear coverage "+j);
+                check(v.sample(ramp,left,false,p.strength(1),1-x,y)==after,"mirror mismatch");
+            }
             for(int w=440;w<=1722;w++) {
                 int h=(int)Math.round(w/p.aspect());
                 ViewGesture.Limits limits=new ViewGesture.Limits(p,left,w,h,p.strength(1));
                 check(p.sameView(limits.fit(p)),"preset outside sliders at "+w);
-                SideView old=new SideView(dec23,left,w,h), now=new SideView(p,left,w,h);
-                check(Math.abs(old.cx-now.cx)<1 && Math.abs(old.cy-now.cy)<1.25
-                        && old.scale==now.scale,"changed December framing");
+                SideView now=new SideView(p,left,w,h);
+                check(now.cx==v.cx && now.cy==v.cy && Math.abs(w/now.scale-392)<.001,"changed framing");
             }
         }
     }

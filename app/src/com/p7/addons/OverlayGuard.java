@@ -60,7 +60,7 @@ public final class OverlayGuard {
     private static volatile boolean persistent;
     private static int warningMask;
     private static java.lang.ref.WeakReference<View> mainHost,otherHost;
-    static boolean persistentViews() { return persistent; }
+    public static boolean persistentViews() { return persistent; }
     static boolean warningActive(boolean left) { return (warningMask & (left?1:2))!=0; }
     private static void setWarnings(int mask) {
         if(mask==warningMask) return;
@@ -474,8 +474,12 @@ public final class OverlayGuard {
         String state=p.reason(t,true);
         if (!state.isEmpty()) return state;
         if (!reason.isEmpty()) return reason;
-        if (!DisplayPolicy.fresh(p.leftAt,t) || !DisplayPolicy.fresh(p.rightAt,t))
-            return t-p.start>DisplayPolicy.FRESH_MS ? "灯光异常" : "等待灯光";
+        boolean left=DisplayPolicy.fresh(p.leftAt,t), right=DisplayPolicy.fresh(p.rightAt,t);
+        if(!left || !right) {
+            if(t-p.start<=DisplayPolicy.FRESH_MS) return "等待灯光";
+            if(left || right) return left?"右灯待确认":"左灯待确认";
+            return p.awaitingFirstLamps(t) ? "灯光待确认" : "灯光异常";
+        }
         return "信号正常";
     }
 
@@ -493,6 +497,7 @@ public final class OverlayGuard {
         String warning = channel.isEmpty() ? "" : channel+"查询已连续失败至少 3 次，请检查 ADB 地址、端口和授权。\n";
         return warning+status()+"\n"+p.vehicleReport(now())+"\n最近有效采样距今   挡位 "+age(p.gearAt)+"    前台 "+age(p.focusAt)
                 +"\n左灯 "+age(p.leftAt)+"    右灯 "+age(p.rightAt)
+                +(p.awaitingFirstLamps(now())?"    查询有挡位，未返回左右灯记录":"")
                 +"\n全景模式写入前拦截 · 本次连接最近原因  "+(lastModeBlock==null?"—":lastModeBlock)
                 +"\n相机输入 "+age(inputAt)+"    GL 主 / 副 "+age(primaryAt)+" / "+age(secondaryAt)
                 +"\n窗口主 / 副 "+FrameWatch.report();

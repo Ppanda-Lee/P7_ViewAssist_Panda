@@ -29,7 +29,9 @@ public final class DewarpGles {
     static final class Lens {
         final int side, strength;
         final RoadLens road;
-        Lens(boolean left, int strength, RoadLens road) {
+        final boolean rearFit;
+        Lens(boolean left, int strength, RoadLens road, boolean rearFit) {
+            this.rearFit=rearFit;
             this.side=left?1:2;
             this.strength=strength;
             this.road=road;
@@ -49,7 +51,7 @@ public final class DewarpGles {
 
     private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level,boolean warning) {
         ViewProfile p=ProfileStore.forSlot(prefs,left,warning);
-        return new Lens(left,p.strength(level),RoadLens.forView(p,left));
+        return new Lens(left,p.strength(level),RoadLens.forView(p,left),p.rearFit);
     }
 
     private DewarpGles() {
@@ -84,7 +86,7 @@ public final class DewarpGles {
         Lens l="LEFT".equals(side)?(warning?warningLeft:leftLens):
                 "RIGHT".equals(side)?(warning?warningRight:rightLens):null;
 
-        return l!=null && (Build.VERSION.SDK_INT<33 || l.road!=null) ? l : null;
+        return l!=null && (Build.VERSION.SDK_INT<33 || l.road!=null || l.rearFit) ? l : null;
     }
 
     static int encode(int sdk, boolean fisheye, int level, String sideP, String sideS) {
@@ -134,7 +136,13 @@ public final class DewarpGles {
                     r.rawX/720f,r.rawY/720f,r.rc/720f,r.rs/720f);
             GLES20.glUniformMatrix3fv(basis,1,false,lens.road.rays,0);
             GLES20.glUniform4f(loc,centerX,CENTER_Y,RoadLens.APERTURE/720f,lens.strength/240f);
-        } else GLES20.glUniform4f(loc,centerX,CENTER_Y,RADIUS,-lens.strength/1000f);
+        } else {
+            // Radial and road projections are mutually exclusive. Reset this
+            // shared uniform for every radial draw, including legacy crops.
+            GLES20.glUniform4f(uniforms.roadRaw,lens.rearFit?ViewProfile.REAR_X:0f,
+                    lens.rearFit?ViewProfile.REAR_Y:0f,0f,0f);
+            GLES20.glUniform4f(loc,centerX,CENTER_Y,RADIUS,-lens.strength/1000f);
+        }
     }
 
     private static int parseSide(String side) {

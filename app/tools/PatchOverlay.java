@@ -127,12 +127,26 @@ public final class PatchOverlay {
         String check=call("p0","blocked(Ljava/lang/Object;)Z")+"\n    move-result v0\n    if-eqz v0, :p7_continue\n    ";
         enter(".method private applyAssignment("+"Ljava/lang/String;".repeat(5)+")V",
                 check+"const/4 p1, 0x0\n    const/4 p2, 0x0\n    const/4 p3, 0x0\n    const/4 p4, 0x0\n    :p7_continue\n    "+
-                "invoke-static {p0, p2, p4}, Lcom/p7/addons/BranchFisheyeHook;->assignPair(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;)Z\n    "+
+                "invoke-static {p0, p1, p2, p3, p4}, Lcom/p7/addons/BranchFisheyeHook;->assignPair(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z\n    "+
                 "move-result v0\n    if-eqz v0, :p7_ordered\n    "+
                 "move-object v0, p1\n    move-object p1, p3\n    move-object p3, v0\n    "+
                 "move-object v0, p2\n    move-object p2, p4\n    move-object p4, v0\n    :p7_ordered\n    "+
                 call("p3, p4","skipSecondary(Ljava/lang/String;Ljava/lang/String;)Z")+
                 "\n    move-result v0\n    if-eqz v0, :p7_keep_secondary\n    const/4 p3, 0x0\n    const/4 p4, 0x0\n    :p7_keep_secondary");
+        // The side comparison has already succeeded. A TURN/WARN label change
+        // on a persistent pair does not need setSlotVisible or a new transform.
+        for(boolean first:new boolean[]{true,false}) {
+            String reg=first?"v0":"v3", side=first?"p1":"p3", kind=first?"p2":"p4";
+            String slot=first?"P":"S", done=":p7_compare_"+slot;
+            String match="invoke-static {"+reg+", "+kind+"}, "+S+
+                    "->sameStr(Ljava/lang/String;Ljava/lang/String;)Z\n\n    move-result "+reg+
+                    "\n\n    if-nez "+reg+", "+(first?":cond_13":":cond_27");
+            once(match,match+"\n    if-eqz p1, "+done+"\n    if-eqz p3, "+done+
+                    "\n    "+call("","persistentViews()Z")+"\n    move-result v4\n    if-eqz v4, "+done+
+                    "\n    const-string v4, \""+slot+"\"\n    invoke-direct {p0, v4, "+side+", "+kind+"}, "+S+
+                    "->updateSlotLabel(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V\n    goto "+
+                    (first?":cond_13":":cond_27")+"\n    "+done);
+        }
         // Position the host before revealing it, including a reused secondary.
         once("const/high16 v8, 0x3f800000    # 1.0f\n\n    invoke-virtual {v7, v8}, Landroid/view/View;->setAlpha(F)V",
                 "const/4 v8, 0x0\n    invoke-virtual {v7, v8}, Landroid/view/View;->setAlpha(F)V");
@@ -178,10 +192,7 @@ public final class PatchOverlay {
         after("iput-object v9, v0, "+BASE+"CameraOverlayService$BsdEditWindow;->closeView:Landroid/view/View;",
                 call("v9","editorDone(Landroid/view/View;)V"));
         save();
-        // Free-layout crop gestures move horizontally. Leave frame positioning and saved Y intact.
-        load("CameraOverlayService$BsdEditWindow$4");
-        once("iput v0, p1, "+BASE+"CameraOverlayService$BsdEditWindow;->panY:F","nop");
-        save();
+        // Keep both stock pan axes in the free-layout editor.
         load("CameraOverlayService$9");
         enter(".method public run()V",
                 "iget-object v0, p0, "+BASE+"CameraOverlayService$9;->val$direction:Ljava/lang/String;\n    "+
@@ -305,7 +316,7 @@ public final class PatchOverlay {
         before("sput-object v0, "+BASE+"SignalMonitor;->PATTERN:Ljava/util/regex/Pattern;",
                 call("","signalPattern()Ljava/util/regex/Pattern;")+"\n    move-result-object v0");
         text=text.replace("lastEvent: Property=BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV",
-                "lastEvent:[[:space:]]*Property=(BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV)");
+                "lastEvent:[[:space:]]*Property[[:space:]]*=[[:space:]]*(BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV)");
         String poll="invoke-virtual {v0, v9}, "+BASE+"AdbClient;->exec(Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object v0";
         once(poll,call("","pollStart()V")+"\n    "+poll+"\n    "+call("v0","pollDone(Ljava/lang/String;)V"));
         before("iget-wide v8, v1, "+BASE+"SignalMonitor;->periodMs:J",call("","pollFinish()V"));
@@ -350,7 +361,7 @@ public final class PatchOverlay {
                 "vec2 bound = vec2(317.5,177.5) / 720.0; "+
                 "vec2 base = uRoadRaw.xy + mat2(uRoadRaw.z,-uRoadRaw.w,uRoadRaw.w,uRoadRaw.z)*d; "+
                 "c = uDewarp.xy + clamp(mix(base, src, uDewarp.w), -bound, bound); "+
-                "} else { "+old.substring(5)+" }";
+                "} else { c = uDewarp.xy + d * (1.0 + uDewarp.w * (vec2(rr) - uRoadRaw.xy)) * uDewarp.z; }";
         text=text.replace(decl,decl+" uniform mat3 uRoad; uniform vec4 uRoadRaw;").replace(old,road);
         // Keep the Ce1.34 coordinate mapping untouched. The shader source
         // occurs both as a field and as a literal in the link routine.

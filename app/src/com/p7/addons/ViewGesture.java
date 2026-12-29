@@ -1,6 +1,6 @@
 package com.p7.addons;
 
-/** Only horizontal pan and pinch affect framing. Roll belongs to advanced settings. */
+/** Pan in both axes, pinch to zoom. Roll belongs to advanced settings. */
 final class ViewGesture {
     static final int[] MODES={ViewProfile.ROAD,ViewProfile.REAR};
     static String label(int tab) { return ViewProfile.NAMES[MODES[tab]]; }
@@ -13,13 +13,14 @@ final class ViewGesture {
         return true;
     }
     static ViewProfile adjust(ViewProfile p,boolean mirror,double dx,double scale) {
-        return adjust(p,mirror,dx,scale,ViewProfile.MIN_SPAN,p.raw()?ViewProfile.RAW_SPAN:ViewProfile.MAX_SPAN);
+        return adjust(p,mirror,dx,0,scale,ViewProfile.MIN_SPAN,p.raw()?ViewProfile.RAW_SPAN:ViewProfile.MAX_SPAN);
     }
-    private static ViewProfile adjust(ViewProfile p,boolean mirror,double dx,double scale,int low,int high) {
+    private static ViewProfile adjust(ViewProfile p,boolean mirror,double dx,double dy,double scale,int low,int high) {
         int x=ViewProfile.clamp(p.x+(int)Math.round(p.span*(mirror?dx:-dx)),-200,200);
         int span=ViewProfile.clamp((int)Math.round(p.span/Math.max(.1,scale)),low,high);
-        if(x==p.x && span==p.span) return p;
-        return p.edited(x,p.y,p.rotation,span,p.correction);
+        int y=ViewProfile.clamp(p.y-(int)Math.round(p.span*dy),-110,110);
+        if(x==p.x && y==p.y && span==p.span) return p;
+        return p.edited(x,y,p.rotation,span,p.correction);
     }
 
     static final class Limits {
@@ -43,11 +44,14 @@ final class ViewGesture {
         }
         ViewProfile fit(ViewProfile p) {
             return new ViewProfile(p.preset,ViewProfile.clamp(p.x,-x,x),ViewProfile.clamp(p.y,-y,y),
-                    p.rotation,ViewProfile.clamp(p.span,minWidth,width),p.correction,p.road,p.presetRoll);
+                    p.rotation,ViewProfile.clamp(p.span,minWidth,width),p.correction,p.road,p.presetRoll,p.rearFit);
         }
         ViewProfile drag(ViewProfile start,boolean mirror,double dx,double scale) {
+            return drag(start,mirror,dx,0,scale);
+        }
+        ViewProfile drag(ViewProfile start,boolean mirror,double dx,double dy,double scale) {
             ViewProfile base=fit(start);
-            ViewProfile next=adjust(base,mirror,dx,scale,minWidth,width);
+            ViewProfile next=adjust(base,mirror,dx,dy,scale,minWidth,width);
             return next==base?start:next;
         }
     }

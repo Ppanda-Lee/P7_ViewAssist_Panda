@@ -11,12 +11,14 @@ final class SideView {
     final int width, height;
     final double cx, cy, cos, sin, scale;
     final RoadLens road;
+    final boolean rearFit;
 
     SideView(boolean wide, boolean left, int width, int height) {
         this(ViewProfile.preset(wide ? 1 : 0, left), left, width, height);
     }
 
     SideView(ViewProfile profile, boolean left, int width, int height) {
+        rearFit=profile.rearFit;
         this.width = width;
         this.height = height;
         RoadLens lens = RoadLens.forView(profile,left);
@@ -95,7 +97,8 @@ final class SideView {
         double lens = left ? 320 : 960;
         double dx = cx + u*cos + v*sin - lens, dy = cy - u*sin + v*cos - 540;
         double k = 1 - strength*.001*(dx*dx+dy*dy)/(360*360);
-        return RoadLens.sampleQuadrant(pixels,left,dx*k,dy*k);
+        double a=rearFit?strength*.001:0;
+        return RoadLens.sampleQuadrant(pixels,left,dx*(k+a*ViewProfile.REAR_X),dy*(k+a*ViewProfile.REAR_Y));
     }
 
     static int width(boolean wide, int screenW, int screenH, boolean dual) {

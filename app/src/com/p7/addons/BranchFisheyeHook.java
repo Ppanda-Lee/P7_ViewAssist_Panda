@@ -58,6 +58,7 @@ public final class BranchFisheyeHook {
         int revision;
         boolean dual;
         boolean turnWithWarning;
+        String warningSide;
         boolean lastMixed;
         boolean errorLogged;
     }
@@ -71,10 +72,24 @@ public final class BranchFisheyeHook {
     }
 
     /** Called before slot comparison. Do not reorder hazards or two warnings. */
-    public static boolean assignPair(Object service, String primary, String secondary) {
-        boolean swap = WarningPlacement.swap(primary,secondary);
-        stateOf(service).turnWithWarning = !OverlayGuard.persistentViews()
-                && (swap || WarningPlacement.swap(secondary,primary));
+    public static boolean assignPair(Object service, String side, String primary, String other, String secondary) {
+        State state=stateOf(service);
+        if(OverlayGuard.persistentViews()) {
+            state.warningSide=null;
+            state.turnWithWarning=false;
+            // Keep the same surface for each camera even if event order changes.
+            return "RIGHT".equals(side) && "LEFT".equals(other);
+        }
+        boolean swap=WarningPlacement.swap(primary,secondary);
+        boolean mixed=swap || WarningPlacement.swap(secondary,primary);
+        // A surviving warning keeps S, its crop and its location until it clears.
+        if(state.warningSide!=null && "WARN".equals(primary)
+                && (secondary==null || "WARN".equals(secondary))) {
+            if(state.warningSide.equals(side)) return true;
+            if("WARN".equals(secondary) && state.warningSide.equals(other)) return false;
+        }
+        state.warningSide=mixed?(swap?side:other):null;
+        state.turnWithWarning=mixed;
         return swap;
     }
 
@@ -135,7 +150,7 @@ public final class BranchFisheyeHook {
             String primary = readSide(service, state, "P");
             String secondary = readSide(service, state, "S");
             boolean wasDual = state.dual;
-            state.dual = isSide(primary) && isSide(secondary);
+            state.dual = isSide(secondary) && (isSide(primary) || state.turnWithWarning);
             if (state.dual && !wasDual) {
                 // Recheck bounds even when only the new slot is rendered.
                 String other = "P".equals(slot) ? "S" : "P";
@@ -179,7 +194,7 @@ public final class BranchFisheyeHook {
                     profile.forDisplay(profile.road && !LivePreview.relayAvailable(service)?0:profile.strength(level)));
             view.setTransform(transform);
             if (Build.VERSION.SDK_INT >= 33) {
-                if (profile.road) FisheyeDewarp.clear(view);
+                if (profile.road || profile.rearFit) FisheyeDewarp.clear(view);
                 else FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level));
             }
         } catch (Throwable t) {
@@ -309,7 +324,7 @@ public final class BranchFisheyeHook {
         SharedPreferences prefs = ((Context) service).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         ViewProfile profile = ProfileStore.forSlot(prefs, "LEFT".equalsIgnoreCase(side),
                 state.turnWithWarning && "S".equals(slot));
-        if (profile.road) { FisheyeDewarp.clear(view); return; }
+        if (profile.road || profile.rearFit) { FisheyeDewarp.clear(view); return; }
         boolean mirror=ProfileStore.mirror(prefs,"LEFT".equalsIgnoreCase(side));
         Matrix transform = buildMatrix(width, height, mirror, side, profile);
         FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level));
@@ -343,7 +358,7 @@ public final class BranchFisheyeHook {
         boolean changed = false;
         Object pSide = state.pSideField.get(service);
         Object sSide = state.sSideField.get(service);
-        state.dual = isSide(pSide) && isSide(sSide);
+        state.dual = isSide(sSide) && (isSide(pSide) || state.turnWithWarning);
         View pHost = readHost(service, state, true);
         View sHost = readHost(service, state, false);
         if (pHost != null && pSide instanceof String && !"P".equals(state.draggingSlot)) {

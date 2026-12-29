@@ -100,7 +100,7 @@ public final class SettingsActivity extends Activity {
             + "请停车后调节。在「主窗取景方式」选择预设视野，点「主窗调节」切换视野和本侧镜像。自由布局由两侧共用。\n"
             + "在「窗口布局」点主窗或副窗，双击实景调整取景。关闭「副窗同步主窗」后，在「打灯＋预警」或副窗左上角选独立视野。原生鱼眼不做畸变校正，镜像跟随同侧。\n"
             + "自由布局下，双击实景进入编辑，可拖边调整窗口形状。\n"
-            + "在「画面」中点左侧或右侧视角，左右滑动、双指缩放。旋转请进入「高级调节」。\n"
+            + "在「画面」中点左侧或右侧视角，单指拖动、双指缩放。旋转请进入「高级调节」。\n"
             + "位置同步：单窗共用拖动位置，双窗单独记忆。\n"
             + "冻结与采集在「高级调节」的「调试模式」中。系统页也可停车采集。\n"
             + "ADB 地址可在系统页设置。主题跟随车机昼夜状态。";
@@ -1699,6 +1699,7 @@ public final class SettingsActivity extends Activity {
                 if(!fish) editSlot(left,warning);
                 else if(windowEditor!=null) windowEditor.editWindow(left,warning);
             });
+            if(fish && warning) windowEditor.warningButtons[i-2]=edit;
             pair.addView(edit,new LinearLayout.LayoutParams(0,-1,1f));
         }
         content.addView(shortcuts,-1,layout.editorModesHeight);
@@ -1757,6 +1758,7 @@ public final class SettingsActivity extends Activity {
 
     private final class WindowEditor {
         int turnSide;
+        final Button[] warningButtons=new Button[2];
         final Button[] directions=new Button[2];
         TextView hazardNote;
         final WindowManager wm=(WindowManager)getApplicationContext().getSystemService(WINDOW_SERVICE);
@@ -1908,6 +1910,10 @@ public final class SettingsActivity extends Activity {
             refreshMap();
         }
         void refreshMap() {
+            for(Button b:warningButtons) {
+                b.setEnabled(!draft.followsMain());
+                b.setAlpha(b.isEnabled()?1f:.4f);
+            }
             boolean conflict=draft.conflict();
             boolean independent=draft.independent();
             subRow.setVisibility(independent?View.VISIBLE:View.GONE);
@@ -1917,7 +1923,7 @@ public final class SettingsActivity extends Activity {
                 mark(subChoices,subIndex());
             }
             hint.setTextColor(conflict?0xffe18b40:draft.modified?green():secondary());
-            String help=draft.mixed()?(draft.followsMain()?"副窗跟随同侧主窗取景，可单独移动和缩放":"点副窗独立调节取景，拖动方框调整位置"):
+            String help=draft.followsMain()?"关闭「副窗同步主窗」后可编辑副窗取景":draft.mixed()?"点副窗独立调节取景，拖动方框调整位置":
                     "请停车后调节，拖动方框移位，双指缩放";
             hint.setText(conflict?"两窗重叠，请移动窗口或开启智能避让":
                     (draft.modified?"未保存  ·  ":"")+help);
@@ -1959,7 +1965,7 @@ public final class SettingsActivity extends Activity {
             new Windows(false).start(editWarning);
         }
         void editWindow(boolean left,boolean warning) {
-            if(windowEditor!=this) return;
+            if(windowEditor!=this || warning && draft.followsMain()) return;
             endPreview();
             select(warning?WindowDraft.sceneForWarning(left):(left?0:1));
             if(!hasOverlay() || !cameraGranted()) { requestMissing(); return; }
@@ -2205,7 +2211,7 @@ public final class SettingsActivity extends Activity {
                     void reset() { editCrop(slot,false); }
                     void change(float dx,float dy,float scale) {
                         if(live==null || origin==null || !cropping[slot]) return;
-                        ViewProfile next=range.drag(origin,mirrored(slot),dx/width,scale);
+                        ViewProfile next=range.drag(origin,mirrored(slot),singleFinger()?dx/width:0,singleFinger()?dy/width:0,scale);
                         if(next!=origin) next=limits(next).fit(next);
                         if(next.sameView(draft.profile(slot))) return;
                         draft.crop(slot,next);
@@ -2214,7 +2220,7 @@ public final class SettingsActivity extends Activity {
                         refreshMap();
                     }
                 }:new Move(slot,this));
-                if(edit) Toast.makeText(SettingsActivity.this,"左右滑动取景，双指缩放，再次双击调整窗口",
+                if(edit) Toast.makeText(SettingsActivity.this,"单指拖动取景，双指缩放，再次双击调整窗口",
                         Toast.LENGTH_SHORT).show();
             }
             LinearLayout menu;
@@ -2390,19 +2396,24 @@ public final class SettingsActivity extends Activity {
                 source=new int[1280*720];
                 frame.getPixels(source, 0, 1280, 0, 0, 1280, 720);
             }
-            else grid();
+            else clearStill();
         }
 
-        void grid() {
-                captured=false;
-                compareLight=false;
-                source=new int[1280*720];
-                for (int y = 360; y < 720; y++) for (int x = 0; x < 1280; x++) {
-                    int xx = x % 640, yy = y - 360;
-                    source[y*1280+x] = Math.abs(xx-320)<2 || Math.abs(yy-180)<2 ? 0xff59d9ab :
-                            xx % 40 < 2 || yy % 40 < 2 ? 0xff65838a :
-                            (x < 640 ? 0xff142c35 : 0xff293145);
-                }
+        final TextView waiting=text("",16f,cSub,false);
+        long retryAfter;
+        int failedStarts;
+        void clearStill() {
+            captured=false;
+            compareLight=false;
+            source=null;
+            image.setImageDrawable(null);
+        }
+        void resumeIfFree() {
+            if(!dialog.isShowing() || live!=null || captured || copying || capture!=null
+                    || captureDialog!=null || !windowStarted || isFinishing()) return;
+            String why=LivePreview.unavailable();
+            if(why!=null) { if(!why.contentEquals(waiting.getText())) waiting.setText(why); failedStarts=0; return; }
+            if(failedStarts<3 && OverlayGuard.now()>=retryAfter) toggleLive();
         }
 
         void resizeVideo() {
@@ -2419,20 +2430,24 @@ public final class SettingsActivity extends Activity {
             if (captureDialog==dialog && capture!=null) {
                 capture.endReview();
                 capture=null; captureDialog=null;
-                grid();
+                clearStill();
             } else if(captureDialog!=null) {
                 Toast.makeText(SettingsActivity.this,"请先结束静帧采集",Toast.LENGTH_SHORT).show();
                 return;
             }
+            long started=OverlayGuard.now();
             live=new LivePreview(reason -> {
                 live=null;
                 copying=false;
                 video.setVisibility(View.GONE);
                 image.setImageDrawable(null);
                 if (dialog.isShowing()) {
-                    grid();
+                    clearStill();
+                    long now=OverlayGuard.now();
+                    failedStarts=(now-started>10000 || reason==null)?0:failedStarts+1;
+                    retryAfter=now+3000;
+                    waiting.setText(reason==null?"等待实时预览":reason);
                     render();
-                    if(reason!=null) Toast.makeText(SettingsActivity.this,reason,Toast.LENGTH_SHORT).show();
                 }
             },video);
             resizeVideo();
@@ -2444,7 +2459,7 @@ public final class SettingsActivity extends Activity {
         void captureOrFreeze() {
             if (live==null) { startCapture(this); return; }
             if (copying) return;
-            if (captured) { grid(); image.setImageDrawable(null); render(); return; }
+            if (captured) { clearStill(); image.setImageDrawable(null); render(); return; }
             copying=true;
             image.setImageDrawable(null);
             render();
@@ -2507,7 +2522,7 @@ public final class SettingsActivity extends Activity {
                 if(captureDialog==dialog && capture!=null){
                     capture.endReview();capture=null;captureDialog=null;
                 }
-                grid();image.setImageDrawable(null);
+                clearStill();image.setImageDrawable(null);
                 if(live==null) toggleLive();
             }
             render();
@@ -2551,9 +2566,9 @@ public final class SettingsActivity extends Activity {
             info.setTextColor(green());
             info.setAutoSizeTextTypeUniformWithConfiguration(13,sz(21),1,TypedValue.COMPLEX_UNIT_PX);
             status.addView(info,fill(1));
-            liveButton=touch("实时预览",false,v->toggleLive());
+            liveButton=touch("实时预览",false,v->{failedStarts=0;toggleLive();});
             status.addView(liveButton,sz(155),sz(53));
-            status.addView(line("  左右滑动取景  ·  双指缩放",sz(20),secondary(),false),fill(1));
+            status.addView(line("  单指拖动取景  ·  双指缩放",sz(20),secondary(),false),fill(1));
 
             ((TextView)status.getChildAt(2)).setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
             preview.addView(status,-1,sz(62));
@@ -2565,6 +2580,10 @@ public final class SettingsActivity extends Activity {
             picture.addView(video,new FrameLayout.LayoutParams(-1,-1));
             image.setBackgroundColor(0xff111316);
             picture.addView(image,new FrameLayout.LayoutParams(-1,-1));
+            waiting.setGravity(Gravity.CENTER);
+            waiting.setPadding(sz(20),0,sz(20),0);
+            waiting.setText("正在连接实时预览…");
+            picture.addView(waiting,new FrameLayout.LayoutParams(-1,-1));
             viewport.setOnTouchListener(new EditTouch(){
                 ViewProfile origin;
                 ViewGesture.Limits range;
@@ -2576,7 +2595,7 @@ public final class SettingsActivity extends Activity {
                 }
                 void change(float dx,float dy,float scale) {
                     if(copying || origin==null) return;
-                    ViewProfile next=range.drag(origin,mirrored[index],dx/width,scale);
+                    ViewProfile next=range.drag(origin,mirrored[index],singleFinger()?dx/width:0,singleFinger()?dy/width:0,scale);
                     if(next!=draft[index]) updateCustom(next);
                 }
             });
@@ -2596,7 +2615,6 @@ public final class SettingsActivity extends Activity {
                     new LinearLayout.LayoutParams(sz(417),-1);
             if(narrow)tools.topMargin=sz(12);else tools.leftMargin=sz(20);
             body.addView(scroll,tools);
-            scroll.setVisibility(View.GONE);
             LinearLayout regular=vertical();
             LinearLayout toolTitle=rail();
             TextView title=line("高级调节",sz(26),cText,true);
@@ -2667,7 +2685,7 @@ public final class SettingsActivity extends Activity {
             int unit=Math.min(sz(200),(windowWidthPx-2*pad-20)/4);
             actions.addView(touch("取消",false,v->dialog.dismiss()),unit,sz(73));
             actions.addView(new View(SettingsActivity.this),sz(12),1);
-            actions.addView(touch("高级调节",false,v->{
+            actions.addView(touch("收起调节",false,v->{
                 if(copying)return;
                 boolean opening=scroll.getVisibility()!=View.VISIBLE;
                 if(!opening && debug) debugLink.performClick();
@@ -2702,9 +2720,9 @@ public final class SettingsActivity extends Activity {
             dialog.show();
             dialog.getWindow().setLayout(-1,-1);
             bind();
-            if(captured){actions.getChildAt(2).performClick();debugLink.performClick();}
+            if(captured) debugLink.performClick();
             if(!captured) page.post(()->{
-                if(profileDialog==dialog && dialog.isShowing() && live==null && !captured) toggleLive();
+                if(profileDialog==dialog) resumeIfFree();
             });
         }
 
@@ -2792,6 +2810,7 @@ public final class SettingsActivity extends Activity {
             boolean locked=night && prefs.getBoolean(BrightnessAlgorithm.NIGHT_LOCK,true);
             int dayLevel = daylightLevel();
             boolean running=live!=null;
+            waiting.setVisibility(!running && !captured ? View.VISIBLE : View.GONE);
             liveButton.setVisibility(running ? View.GONE : View.VISIBLE);
             recallButton.setVisibility(custom[index].family()==p.family() && !p.sameView(custom[index]) && ViewGesture.distinctCustom(custom[index],left)
                     && (modifiedCustom[index] || ProfileStore.hasCustom(prefs,left))
@@ -2810,11 +2829,11 @@ public final class SettingsActivity extends Activity {
             String[] data = {value(0)+" px", value(1)+" px", String.format(Locale.US,"%+.2f°",p.degrees(left)),
                     value(3)+" px",p.correction < 0 ? "跟随全局" : p.correction+"%"};
             for (int i=0;i<5;i++) values[i].setText(fields[i]+"    "+data[i]);
-            String light = !captured ? (running ? (prefs.getInt(K_BRIGHT,1)>0?(locked?"实时 · 夜间亮度锁定":"实时 · 自动提亮"):"实时 · 原亮度") : "参考网格 · 可开启实时预览") :
+            String light = !captured ? (running ? (prefs.getInt(K_BRIGHT,1)>0?(locked?"实时 · 夜间亮度锁定":"实时 · 自动提亮"):"实时 · 原亮度") : "等待实时预览") :
                     (running?"已冻结 · ":"停车静帧 · ")+(!brighten ? "原亮度" : (night ? "夜间提亮估算" : "白天提亮估算 · "+LEVELS[dayLevel]));
             if(smart>0 && (brighten || (!captured && running && prefs.getInt(K_BRIGHT,1)>0)))
                 light=(brighten?"静帧估算":"实时")+" · 智能增强 · "+AdaptiveTone.label(smart);
-            info.setText((debug?light:running?"●  实时预览":"参考网格") +
+            info.setText((debug?light:running?"●  实时预览":"预览暂停") +
                     (level==0 && strength>0 ? "  ·  仅预览校正" : ""));
             int id = ++revision;
             resizeVideo();
@@ -2822,6 +2841,7 @@ public final class SettingsActivity extends Activity {
                 live.frame(0,p,left,mirror,strength);
                 return;
             }
+            if(!captured || source==null) return;
             int[] framePixels = source;
             worker.execute(() -> {
                 if (revision != id) return;
@@ -3420,6 +3440,7 @@ public final class SettingsActivity extends Activity {
 
     /** 刷新动态状态；若因车机昼夜变化重建了界面，返回 true。 */
     private boolean refreshDynamic() {
+        if(activeProfile!=null) activeProfile.resumeIfFree();
         if(swBsdKeep!=null && swBsdKeep.isChecked()!=prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,false))
             refreshStates();
         boolean active = ServiceBridge.isLinkActive();

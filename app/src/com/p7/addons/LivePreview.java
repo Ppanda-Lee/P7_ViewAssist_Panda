@@ -33,7 +33,6 @@ public final class LivePreview {
     private volatile boolean raw;
     private int skip;
     private Frozen frozen;
-    private final Runnable timeout=()->stop("实时预览已结束");
     private final Runnable lost=()->stop("车辆信号中断，已退出预览");
     private final Runnable copyTimeout=()->{ if(raw) stop("冻结超时，已释放预览，请重新打开"); };
 
@@ -210,7 +209,7 @@ public final class LivePreview {
             Matrix m=new Matrix();
             m.setValues(crop.matrix(mirror));
             view.setTransform(m);
-            lens=new DewarpGles.Lens(left,strength,crop.road);
+            lens=new DewarpGles.Lens(left,strength,crop.road,crop.rearFit);
         }
         @Override public void onSurfaceTextureAvailable(SurfaceTexture texture,int w,int h) {
             frame();
@@ -253,7 +252,7 @@ public final class LivePreview {
             f.light.attach(f.view);
             f.view.setSurfaceTextureListener(f);
         }
-        UI.postDelayed(timeout,90000);
+        // Keep a healthy feed for the editor lifetime. Signal and frame watchdogs still apply.
         UI.postDelayed(lost,3000);
         connect();
     }
@@ -324,7 +323,7 @@ public final class LivePreview {
             if(ownsEditor && flag(service,"cameraOpening")) cancelledOpen=new java.lang.ref.WeakReference<>(service);
         } catch(ReflectiveOperationException | RuntimeException ignored) {}
         current=null; attached=false; raw=false; frozen=null;
-        UI.removeCallbacks(timeout); UI.removeCallbacks(lost);
+        UI.removeCallbacks(lost);
         UI.removeCallbacks(copyTimeout);
         for(Feed f:feeds) {
             f.view.setSurfaceTextureListener(null);

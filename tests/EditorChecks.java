@@ -170,6 +170,20 @@ public final class EditorChecks {
         System.out.println("PASS: per-side mirror, raw warning crop, continuous drag, cancellation and release");
     }
     public static void main(String[] args) {
+        for(boolean left:new boolean[]{true,false}) {
+            SharedPreferences store=preferences();
+            ViewProfile legacy=new ViewProfile(4,-100,23,80,400,73);
+            ProfileStore.save(store,left,legacy,legacy);
+            check(!ProfileStore.load(store,left).rearFit,"legacy crop must retain radial model");
+            ViewProfile preset=ViewProfile.preset(ViewProfile.REAR,left);
+            ViewProfile pan=preset.edited(preset.x,0,preset.rotation,preset.span,preset.correction);
+            ProfileStore.save(store,left,pan,pan);
+            check(pan.rearFit && ProfileStore.load(store,left).sameView(pan),"edited rear calibration");
+            SharedPreferences.Editor editor=store.edit();
+            ProfileStore.putWarning(store,editor,left,pan);
+            editor.apply();
+            check(ProfileStore.warning(store,left).sameView(pan),"independent rear calibration");
+        }
         sideOptions();
         verifyCards();
         SharedPreferences p=preferences(),old=preferences();

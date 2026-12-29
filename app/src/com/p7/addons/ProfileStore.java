@@ -107,6 +107,7 @@ final class ProfileStore {
         for(String field:new String[]{"x","y","rotation","span","correction"})
             if(p.contains(from+field)) e.putInt(to+field,p.getInt(from+field,0));
         e.putBoolean(to+"road",p.getBoolean(from+"road",false));
+        e.putBoolean(to+"rearFit",p.getBoolean(from+"rearFit",false));
         if(p.contains(from+"presetRoll")) e.putBoolean(to+"presetRoll",p.getBoolean(from+"presetRoll",false));
     }
 
@@ -168,7 +169,7 @@ final class ProfileStore {
     }
     static ViewProfile independent(SharedPreferences p,boolean left,int choice) {
         String k=choiceKey(left)+"_"+choice+"_";
-        if(choice==3) return p.contains(k+"span")?ViewProfile.raw(p.getInt(k+"x",0),p.getInt(k+"span",ViewProfile.RAW_SPAN)):null;
+        if(choice==3) return p.contains(k+"span")?ViewProfile.raw(p.getInt(k+"x",0),p.getInt(k+"y",0),p.getInt(k+"span",ViewProfile.RAW_SPAN)):null;
         return readCrop(p,k);
     }
     static void putIndependent(SharedPreferences.Editor e,boolean left,int choice,ViewProfile[] crops) {
@@ -180,7 +181,7 @@ final class ProfileStore {
         if(!prefs.contains(k+"span")) return null;
         return new ViewProfile(ViewProfile.CUSTOM,prefs.getInt(k+"x",0),prefs.getInt(k+"y",0),
                 prefs.getInt(k+"rotation",0),prefs.getInt(k+"span",388),
-                prefs.getInt(k+"correction",-1),prefs.getBoolean(k+"road",false),prefs.getBoolean(k+"presetRoll",false));
+                prefs.getInt(k+"correction",-1),prefs.getBoolean(k+"road",false),prefs.getBoolean(k+"presetRoll",false),prefs.getBoolean(k+"rearFit",false));
     }
 
     static ViewProfile forSlot(SharedPreferences prefs,boolean left,boolean warningSlot) {
@@ -194,11 +195,11 @@ final class ProfileStore {
     private static void writeCrop(SharedPreferences.Editor e,String k,ViewProfile value) {
         if(value==null) {
             e.remove(k+"x").remove(k+"y").remove(k+"span").remove(k+"rotation")
-                    .remove(k+"road").remove(k+"correction").remove(k+"presetRoll");
+                    .remove(k+"road").remove(k+"correction").remove(k+"presetRoll").remove(k+"rearFit");
         } else {
             e.putInt(k+"x",value.x).putInt(k+"y",value.y).putInt(k+"span",value.span)
                     .putInt(k+"rotation",value.rotation).putBoolean(k+"road",value.road)
-                    .putInt(k+"correction",value.correction).putBoolean(k+"presetRoll",value.presetRoll);
+                    .putInt(k+"correction",value.correction).putBoolean(k+"presetRoll",value.presetRoll).putBoolean(k+"rearFit",value.rearFit);
         }
     }
 
@@ -210,7 +211,7 @@ final class ProfileStore {
         return new ViewProfile(ViewProfile.CUSTOM, prefs.getInt(k+"x", base.x),
                 prefs.getInt(k+"y",base.y), prefs.getInt(k+"rotation",base.rotation),
                 prefs.getInt(k+"span",base.span), prefs.getInt(k+"correction",-1),
-                prefs.getBoolean(k+"road",false),prefs.getBoolean(k+"presetRoll",false));
+                prefs.getBoolean(k+"road",false),prefs.getBoolean(k+"presetRoll",false),prefs.getBoolean(k+"rearFit",false));
     }
 
     static void save(SharedPreferences prefs, boolean left, ViewProfile selected, ViewProfile custom) {
@@ -223,9 +224,6 @@ final class ProfileStore {
         String k=key(prefs,left);
         edit.putInt(k+"preset",selected.preset);
         // Selecting a preset alone must not manufacture a custom view.
-        if (custom!=null) edit.putBoolean(k+"road",custom.road)
-                .putInt(k+"x", custom.x).putInt(k+"y", custom.y)
-                .putInt(k+"rotation", custom.rotation).putInt(k+"span", custom.span)
-                .putInt(k+"correction", custom.correction).putBoolean(k+"presetRoll",custom.presetRoll);
+        if (custom!=null) writeCrop(edit,k,custom);
     }
 }

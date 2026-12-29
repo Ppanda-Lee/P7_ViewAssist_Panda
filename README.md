@@ -6,7 +6,7 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
-**[P2.2.7 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.7)**　盲区影像常显、琥珀色预警标识与延时收窗。两个影像开关可同时关闭。[详细说明](CHANGELOG.md)
+**[P2.3.0 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.0)**　新年熊猫图标，优化盲区窗口、灯光状态和中后视野，恢复单指全向拖动。尚未实车验证。[详细说明](CHANGELOG.md)
 
 **[P2.2.3 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.3)**　精简窗口布局，放大示意图，将同步开关改名为「副窗同步主窗」。视野菜单以绿底白字标出当前选项。尚未实车验证。[操作说明和分屏效果图](docs/P2.2.3/README.md)
 

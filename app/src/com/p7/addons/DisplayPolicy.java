@@ -20,14 +20,20 @@ final class DisplayPolicy {
     private boolean factoryInReply, gotGear, gotVehicleGear, gotFocus;
     private long waitingForGearAt, gearWaitDeadline, vehicleStartedAt;
     private boolean lampGearDecoded, gearWaitExpired;
+    // Only a verified current gear from the same query can confirm a live
+    // channel without lamp records. Neither turn gets a synthetic OFF sample.
+    private long gearOnlyAt;
+    synchronized boolean awaitingFirstLamps(long now) {
+        return leftAt==0 && rightAt==0 && fresh(gearOnlyAt,now);
+    }
     private long reconnectAfter;
 
     // The lamp grep also returns metadata and history for GEARLEV. Only a
     // current event can release a reverse hold. Handle both dump encodings.
     // Whitespace inside a field must not consume a new dump record.
-    static final String EVENT="lastEvent:[ \\t]*Property=";
+    static final String EVENT="lastEvent:[ \\t]*Property[ \\t]*=[ \\t]*";
     private static final String FIELD="\\b(?![^\\r\\n]*\\b(?:UNAVAILABLE|ERROR)\\b)[^\\r\\n]*?"
-            + "(?:\\bvalue=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)";
+            + "(?:\\bvalue[ \\t]*=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)";
     private static final String END="(?=[\\s,}\\]]|$)";
     static final Pattern CURRENT_GEAR = Pattern.compile(EVENT+"VCU_CURRENT_GEARLEV"+FIELD+"([1-4])"+END);
     // The stock overlay keys BSD/DOW suppression off snapshot.gearLevel. It
@@ -43,6 +49,7 @@ final class DisplayPolicy {
 
     synchronized void lampReply(String reply, long now) {
         lampPoll.reply(reply);
+        gearOnlyAt=0;
         if (reply == null) return;
         Matcher current = CURRENT_GEAR.matcher(reply);
         int value = -1;
@@ -51,6 +58,7 @@ final class DisplayPolicy {
             if (value == 3) break;
         }
         if (value > 0) {
+            if (leftAt==0 && rightAt==0 && !reply.contains("TURNLAMP_ST")) gearOnlyAt=now;
             lampGearDecoded = true;
             gearSample(value,true,now);
         }

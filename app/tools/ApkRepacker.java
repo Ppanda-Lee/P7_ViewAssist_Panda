@@ -51,6 +51,8 @@ public final class ApkRepacker {
                             .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
                 } else if ("classes.dex".equals(name)) {
                     data = readAll(new File(args[3]));
+                } else if ("res/drawable/ic_launcher.xml".equals(name)) {
+                    data = readAll(new File(base.getParentFile(), "resources/" + name));
                 } else if (name.endsWith("/ic_launcher.png")) {
                     int size;
                     switch (name) {

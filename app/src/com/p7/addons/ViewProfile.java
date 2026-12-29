@@ -8,7 +8,10 @@ final class ViewProfile {
     static final int RAW_SPAN = 625; // 16:9 with a 4 px guard inside the quadrant.
     boolean raw() { return preset==RAW; }
     static ViewProfile raw(int x,int span) {
-        return new ViewProfile(RAW,x,0,0,span,0,false,false);
+        return raw(x,0,span);
+    }
+    static ViewProfile raw(int x,int y,int span) {
+        return new ViewProfile(RAW,x,y,0,span,0,false,false);
     }
     static final int ROAD = 6;
     static final int CUSTOM = 4;
@@ -21,7 +24,10 @@ final class ViewProfile {
         return preset==REAR || preset==CUSTOM ? REAR : -1;
     }
     final int preset, x, y, rotation, span, correction;
-    final boolean road, presetRoll;
+    final boolean road, presetRoll, rearFit;
+    // Axis-specific reference radii squared, in 360px units. A rotated
+    // 640x360 quadrant can afford more expansion along X than Y.
+    static final float REAR_X=.62f, REAR_Y=.20f;
 
     ViewProfile(int preset, int x, int y, int rotation, int span, int correction) {
         this(preset,x,y,rotation,span,correction,preset==ROAD);
@@ -32,6 +38,11 @@ final class ViewProfile {
     }
 
     ViewProfile(int preset,int x,int y,int rotation,int span,int correction,boolean road,boolean presetRoll) {
+        this(preset,x,y,rotation,span,correction,road,presetRoll,preset==REAR);
+    }
+
+    ViewProfile(int preset,int x,int y,int rotation,int span,int correction,boolean road,boolean presetRoll,boolean rearFit) {
+        this.rearFit=rearFit && !road && (preset==REAR || preset==CUSTOM);
         this.road = road;
         // The legacy rear calibration has a half-tenth that the rotation slider
         // cannot represent. Never infer it from a saved custom slider value.
@@ -57,14 +68,13 @@ final class ViewProfile {
             case 0: return new ViewProfile(0, sign*119, -8, -sign*162+trim, 350, -1);
             case 2: return new ViewProfile(2, sign*138, -23, -sign*125+trim, 302, -1);
             case NEAR: return new ViewProfile(NEAR, sign*56, 48, -sign*100+trim, 316, -1);
-            // 12/23 owner's pre-mirror angles. Use the effective Ce2.1.6 crop,
-            // rounded inward to the editor's whole-pixel limits.
-            case REAR: return left ? new ViewProfile(REAR,-100,23,80,400,73)
-                                   : new ViewProfile(REAR,102,4,-61,403,-1);
+            // Shift toward the tail before the optional final display flip.
+            case REAR: return left ? new ViewProfile(REAR,-107,18,61,392,78)
+                                   : new ViewProfile(REAR,109,4,-48,392,56);
             // Ce2.1.8: the left rear-view mirror uses the wider lens region and
             // a left-only vertical-line correction in RoadLens.  Keep the
             // accepted right-hand view exactly as it was.
-            case ROAD: return new ViewProfile(ROAD,left?-144:173,6,(left?215:-220)+trim,left?420:305,100);
+            case ROAD: return new ViewProfile(ROAD,left?-144:173,6,left?168:-220,left?420:305,100);
             // Trial framing for both near traffic and the adjacent lane.
             default: return new ViewProfile(1, sign*86, -14, (left ? 90 : -100)+trim, 388, -1);
         }
@@ -75,15 +85,15 @@ final class ViewProfile {
     }
 
     ViewProfile edited(int x,int y,int rotation,int span,int correction) {
-        if(raw()) return raw(x,span);
+        if(raw()) return raw(x,y,span);
         return new ViewProfile(CUSTOM,x,y,rotation,span,correction,road,
-                presetRoll && rotation==this.rotation);
+                presetRoll && rotation==this.rotation,rearFit);
     }
 
     boolean sameView(ViewProfile other) {
         return raw()==other.raw() && x==other.x && y==other.y && rotation==other.rotation &&
                 span==other.span && correction==other.correction && road==other.road
-                && presetRoll==other.presetRoll && wide()==other.wide();
+                && presetRoll==other.presetRoll && rearFit==other.rearFit && wide()==other.wide();
     }
 
     double degrees(boolean left) {
