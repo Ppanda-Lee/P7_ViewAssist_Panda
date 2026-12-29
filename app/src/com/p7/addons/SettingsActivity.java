@@ -3767,9 +3767,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 中后视野更新左右默认参数，保留已有微调。左右镜像分别设置。关闭副窗同步后可选后视镜、中后或原生鱼眼。拖动窗口松手后再吸附和避让。\n\n• 点「立即安装」后优先通过本机 ADB 打开系统安装器，请停车后确认安装。\n\n"
-                + "• 若未能打开，会展开「更多安装方式」。可选择系统授权或鹏友助手安装。\n\n"
-                + "• 也可将校验通过的 APK 保存到 Download，手动打开安装。保留原有影像和窗口设置。";
+        String notes="• 停车后点「立即安装」，优先通过本机 ADB 请求系统安装确认。\n\n"
+                + "• 确定未启动时尝试交给已验证的鹏友助手。取消或结果不明时不重复弹窗。\n\n"
+                + "• 可在「更多安装方式」中手动选择安装或保存到 Download。影像和窗口设置不变。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
                 .setMessage(notes).setPositiveButton("关闭",null).show();
     }
@@ -4178,18 +4178,18 @@ public final class SettingsActivity extends Activity {
             offerInstallOptions("本机 ADB 响应超时，请选择下方其他方式。");
         }, 10000L);
         new Thread(() -> {
-            String error = null;
+            Exception error = null;
             try {
                 UpdateInstaller.launchLocal(app, apk, host, port, () -> attempt == installAttempt);
             } catch (Exception e) {
-                error = updateErrorDetail(e);
+                error = e;
             }
-            final String failure = error;
+            final Exception failure = error;
             runOnUiThread(() -> {
                 if (attempt != installAttempt || isDestroyed() || isFinishing()) return;
                 waitingForAdb = updateBusy = false;
                 if (failure != null) {
-                    offerInstallOptions(failure + "。可选择下方其他方式。");
+                    handleAdbFailure(apk,failure);
                     return;
                 }
                 openedInstaller = true;
@@ -4198,6 +4198,28 @@ public final class SettingsActivity extends Activity {
             });
         },"P7UpdateAdb").start();
     }
+    // Called only for the current, verified download. No automatic retries on return.
+    private void handleAdbFailure(File apk, Exception failure) {
+        String reason=updateErrorDetail(failure);
+        if(!(failure instanceof UpdateInstaller.NotStarted) || !hasWindowFocus()
+                || currentTab!=SettingsLayout.UPDATE_TAB || updateState!=UPDATE_READY
+                || updateDownload==null || !apk.equals(updateDownload.file)) {
+            offerInstallOptions(reason+"。可手动选择其他方式。");
+            return;
+        }
+        if(!UpdateInstaller.trustedHelper(getPackageManager())) {
+            offerInstallOptions(reason+"，未检测到可验证的鹏友助手。请选择安装方式。");
+            return;
+        }
+        openedInstaller=UpdateInstaller.launch(this,apk,true);
+        if(!openedInstaller) {
+            offerInstallOptions(reason+"，鹏友助手未打开。请选择安装方式。");
+            return;
+        }
+        installStatus(reason+"，已请求鹏友助手，请确认安装。");
+        watchInstallLaunch();
+    }
+
     private String installMessage="";
     private boolean openedSettings, openedInstaller;
 

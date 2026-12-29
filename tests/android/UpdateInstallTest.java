@@ -39,15 +39,23 @@ public class UpdateInstallTest {
     @Test public void localAdbLaunchUsesReadOnlyViewerAndRejectsErrors() throws Exception {
         Uri uri=Uri.parse("content://com.xiaopeng.qa.camera.update/"
                 +new String(new char[64]).replace('\0','b')+"-P7_VA_P2.2.5.apk");
-        String start=UpdateInstaller.viewCommand(uri);
-        assertTrue(start.startsWith("am start --user current -a android.intent.action.VIEW -p com.android.packageinstaller "));
+        String start=UpdateInstaller.viewCommand(uri,false);
+        assertTrue(start.startsWith("am start -W --user current -a android.intent.action.VIEW -p com.android.packageinstaller "));
         assertTrue(start.endsWith(" -d '"+uri+"'"));
         assertFalse(start.contains("appops"));
         assertFalse(start.contains("pm install"));
-        for (String reply:new String[]{null,"","Starting: intent\nError type 3",
-                "Starting: intent\nPermission Denial","Starting: intent\nException","Activity not started"})
-            assertFalse(UpdateInstaller.launchAccepted(reply));
-        try {UpdateInstaller.viewCommand(Uri.parse(uri+";bad"));fail("unexpected command");}
+        assertTrue(UpdateInstaller.viewCommand(uri,true).contains("-n com.android.packageinstaller/.PackageInstallerActivity "));
+        UpdateInstaller.checkReply("Starting: Intent\nStatus: ok\nActivity: installer");
+        for(String reply:new String[]{null,"","Starting: Intent","Status: timeout","Activity not started","Exception"}) {
+            try {UpdateInstaller.checkReply(reply);fail("unknown reply");}
+            catch(UpdateInstaller.NotStarted wrong) {fail("must not auto-launch twice");}
+            catch(java.io.IOException expected) {}
+        }
+        for(String reply:new String[]{"Error type 3","Permission Denial","Error: unable to resolve Intent"}) {
+            try {UpdateInstaller.checkReply(reply);fail("expected explicit rejection");}
+            catch(UpdateInstaller.NotStarted expected) {}
+        }
+        try {UpdateInstaller.viewCommand(Uri.parse(uri+";bad"),false);fail("unexpected command");}
         catch (java.io.IOException expected) {}
         class Grants extends ContextWrapper {
             int reads;
@@ -60,7 +68,7 @@ public class UpdateInstallTest {
         }
         Grants c=new Grants();
         java.util.List<String> calls=new java.util.ArrayList<>();
-        UpdateInstaller.Shell shell=cmd->{calls.add(cmd);return cmd.equals("echo ready")?"ready\n":"Starting: Intent";};
+        UpdateInstaller.Shell shell=cmd->{calls.add(cmd);return cmd.equals("echo ready")?"ready\n":"Starting: Intent\nStatus: ok";};
         UpdateInstaller.launchChecked(c,uri,shell,()->false);
         assertEquals(1,calls.size());assertEquals(0,c.reads);
         calls.clear();
@@ -70,9 +78,80 @@ public class UpdateInstallTest {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(121,java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(0,c.reads);
         try {
-            UpdateInstaller.launchChecked(c,uri,cmd->cmd.equals("echo ready")?"ready":"Starting: Intent\nError",()->true);
+            UpdateInstaller.launchChecked(c,uri,cmd->cmd.equals("echo ready")?"ready":"Starting: Intent\nError type 3",()->true);
             fail("failed launch");
         } catch(java.io.IOException expected) { assertEquals(0,c.reads); }
+    }
+
+    @Test public void noDuplicateLaunchOnDisconnectAndNoGrantOnOffline() throws Exception {
+        Uri uri=Uri.parse("content://com.xiaopeng.qa.camera.update/"
+                +new String(new char[64]).replace('\0','b')+"-P7_VA_P2.2.6.apk");
+        Context c=RuntimeEnvironment.getApplication();
+        assertFalse(UpdateInstaller.trustedHelper(c.getPackageManager()));
+        try { UpdateInstaller.launchChecked(c,uri,cmd->{throw new java.io.IOException();},()->true);fail(); }
+        catch(UpdateInstaller.NotStarted expected) {}
+        try {
+            UpdateInstaller.launchChecked(c,uri,cmd->{
+                if(cmd.equals("echo ready")) return "ready";
+                throw new java.io.IOException("connection lost");
+            },()->true);
+            fail();
+        } catch(UpdateInstaller.NotStarted wrong) {fail("already dispatched");}
+        catch(java.io.IOException expected) {assertEquals("connection lost",expected.getMessage());}
+    }
+
+    @Implements(className="android.app.ApplicationPackageManager")
+    public static class HelperPm extends org.robolectric.shadows.ShadowApplicationPackageManager {
+        static boolean verified;
+        @Implementation protected android.content.pm.ActivityInfo getActivityInfo(ComponentName name,int flags)
+                throws android.content.pm.PackageManager.NameNotFoundException {
+            if(!name.getClassName().equals("com.Sora.XPHelper.InstallRequest"))
+                return super.getActivityInfo(name,flags);
+            var info=new android.content.pm.ActivityInfo();
+            info.applicationInfo=new android.content.pm.ApplicationInfo();
+            info.enabled=info.exported=info.applicationInfo.enabled=true;
+            return info;
+        }
+        @Implementation protected boolean hasSigningCertificate(String pkg,byte[] cert,int kind) {
+            assertEquals("com.Sora.XPHelper",pkg);
+            assertEquals(android.content.pm.PackageManager.CERT_INPUT_SHA256,kind);
+            assertEquals(32,cert.length);
+            return verified;
+        }
+    }
+
+    @Test @Config(shadows=HelperPm.class)
+    public void onlyVerifiedHelperOnDefiniteFailureAndNoRetryOnReturn() throws Exception {
+        var ctrl=Robolectric.buildActivity(SettingsActivity.class).setup();
+        SettingsActivity a=ctrl.get();
+        try {
+            String sha="a".repeat(64);
+            File apk=new File(a.getFilesDir(),sha+"-P7_VA_P9.9.9.apk");
+            field("updateLatest").set(a,new AppUpdater.Release("P9.9.9","title","notes","page","P7_VA_P9.9.9.apk","",sha,10,90909,true));
+            field("updateDownload").set(a,new AppUpdater.Download(apk,false));
+            field("updateState").setInt(a,6);
+            Method tab=SettingsActivity.class.getDeclaredMethod("switchTab",int.class);
+            tab.setAccessible(true);tab.invoke(a,SettingsLayout.UPDATE_TAB);
+            ctrl.windowFocusChanged(true);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            Method failAdb=SettingsActivity.class.getDeclaredMethod("handleAdbFailure",File.class,Exception.class);
+            failAdb.setAccessible(true);
+            var offline=new UpdateInstaller.NotStarted("offline");
+            HelperPm.verified=false;
+            failAdb.invoke(a,apk,offline);
+            assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+            HelperPm.verified=true;
+            failAdb.invoke(a,apk,new java.io.IOException("uncertain"));
+            assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+            failAdb.invoke(a,apk,offline);
+            Intent opened=Shadows.shadowOf(a).getNextStartedActivity();
+            assertNotNull(field("installMessage").get(a).toString(),opened);
+            assertEquals("com.Sora.XPHelper.InstallRequest",opened.getComponent().getClassName());
+            assertEquals(UpdateFileProvider.uriFor(a,apk),opened.getData());
+            ctrl.pause().resume();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(2,java.util.concurrent.TimeUnit.SECONDS);
+            assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+        } finally {HelperPm.verified=false;ctrl.pause().stop().destroy();}
     }
 
     @Test public void cleanupOnlyRemovesInstalledPrivatePackages() throws Exception {

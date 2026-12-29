@@ -2,6 +2,7 @@ package com.p7.addons;
 
 import android.app.Activity;
 import android.content.*;
+import android.content.pm.*;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -41,6 +42,37 @@ final class UpdateInstaller {
     }
 
     private static final String INSTALLER = "com.android.packageinstaller";
+    private static final String CONFIRM = INSTALLER+".PackageInstallerActivity";
+    // Signer of the reviewed XPHelper 2.9.2. Never auto-forward to a namesake.
+    private static final String XP_CERT =
+            "5e4e96af9538c25ad6591b6e56a9baaf61169791528dd61645ab4d80eedc4cdb";
+
+    static boolean available(ActivityInfo info) {
+        return info!=null && info.enabled && info.exported && info.applicationInfo!=null
+                && info.applicationInfo.enabled && (info.permission==null || info.permission.isEmpty());
+    }
+
+    static boolean trustedHelper(PackageManager pm) {
+        try {
+            ActivityInfo info=pm.getActivityInfo(new ComponentName(XP,XP+".InstallRequest"),0);
+            if(!available(info)) return false;
+            byte[] digest=new byte[32];
+            for(int i=0;i<digest.length;i++)
+                digest[i]=(byte)Integer.parseInt(XP_CERT.substring(i*2,i*2+2),16);
+            return pm.hasSigningCertificate(XP,digest,PackageManager.CERT_INPUT_SHA256);
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
+    }
+
+    private static boolean directConfirmation(Context app) {
+        try {
+            ActivityInfo info=app.getPackageManager().getActivityInfo(new ComponentName(INSTALLER,CONFIRM),0);
+            return available(info) && (info.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM)!=0;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
+    }
+
+    static final class NotStarted extends IOException {
+        NotStarted(String reason) { super(reason); }
+    }
 
     static void requireLocal(String host,int port) throws IOException {
         if (!("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)) || port<1 || port>65535)
@@ -49,53 +81,66 @@ final class UpdateInstaller {
 
     // Resolve the APK handler inside the system installer package. The app grants
     // read access itself; neither shell nor any file manager needs the private file.
-    static String viewCommand(Uri uri) throws IOException {
+    static String viewCommand(Uri uri,boolean direct) throws IOException {
         if (!uri.toString().matches("content://com\\.xiaopeng\\.qa\\.camera\\.update/"
                 +"[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
             throw new IOException("更新包地址无效");
-        return "am start --user current -a android.intent.action.VIEW -p "+INSTALLER
+        return "am start -W --user current -a android.intent.action.VIEW "
+                +(direct?"-n "+INSTALLER+"/.PackageInstallerActivity":"-p "+INSTALLER)
                 +" -t "+MIME+" -d '"+uri+"'";
     }
 
-    static boolean launchAccepted(String reply) {
-        if(reply==null) return false;
-        String text=reply.toLowerCase(java.util.Locale.ROOT);
-        return text.contains("starting:") && !text.contains("error") && !text.contains("exception")
-                && !text.contains("denied") && !text.contains("denial") && !text.contains("failed")
-                && !text.contains("unable to") && !text.contains("not started");
+    // Only definitive failures before a UI could open may trigger a second route.
+    static void checkReply(String reply) throws IOException {
+        String text=reply==null?"":reply.toLowerCase(java.util.Locale.ROOT);
+        if(text.contains("status: ok")) return;
+        if(text.contains("permission denial") || text.contains("securityexception")
+                || text.contains("permission denied"))
+            throw new NotStarted("系统拒绝启动安装器");
+        if(text.contains("error type 3") || text.contains("unable to resolve intent")
+                || text.contains("does not exist") || text.contains("unknown option: -w"))
+            throw new NotStarted("系统安装入口不可用");
+        throw new IOException("未确认安装界面是否打开，请检查车机提示");
     }
 
     interface Shell { String exec(String command) throws Exception; }
 
     static void launchChecked(Context app, Uri uri, Shell shell,
                               java.util.function.BooleanSupplier active) throws Exception {
-        String command=viewCommand(uri);
+        String command=viewCommand(uri,directConfirmation(app));
         // Pairing may outlive this screen. Connect first without launching anything.
-        if(!"ready".equals(String.valueOf(shell.exec("echo ready")).trim()))
-            throw new IOException("本机 ADB 未就绪");
+        try {
+            if(!"ready".equals(String.valueOf(shell.exec("echo ready")).trim()))
+                throw new IOException();
+        } catch(Exception offline) { throw new NotStarted("本机 ADB 未就绪"); }
         if(!active.getAsBoolean()) return;
         int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        app.grantUriPermission(INSTALLER,uri,read);
+        try { app.grantUriPermission(INSTALLER,uri,read); }
+        catch(RuntimeException e) { throw new NotStarted("无法向系统安装器授权读取"); }
         Runnable revoke=()->{
             try { app.revokeUriPermission(INSTALLER,uri,read); }
             catch (RuntimeException ignored) {}
         };
-        boolean accepted=false;
+        boolean sent=false;
         try {
             if(!active.getAsBoolean()) return;
-            accepted=launchAccepted(shell.exec(command));
-            if(!accepted) throw new IOException("本机 ADB 未能打开系统安装器");
+            sent=true;
+            checkReply(shell.exec(command));
+        } catch(NotStarted e) {
+            sent=false;
+            throw e;
         } finally {
-            if(accepted) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(revoke,120000L);
+            if(sent) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(revoke,120000L);
             else revoke.run();
         }
     }
 
     static void launchLocal(Context app, File apk, String host, int port,
                             java.util.function.BooleanSupplier active) throws IOException {
-        requireLocal(host,port);
         Object client=null;
+        boolean connected=false;
         try {
+            requireLocal(host,port);
             Class<?> type=Class.forName("com.xiaopeng.qa.camera.AdbClient");
             byte[] key=InstallationKey.load(app);
             try {
@@ -104,12 +149,13 @@ final class UpdateInstaller {
             } finally { Arrays.fill(key,(byte)0); }
             Object connection=client;
             java.lang.reflect.Method exec=type.getMethod("exec",String.class);
+            connected=true;
             launchChecked(app,UpdateFileProvider.uriFor(app,apk),
                     cmd->(String)exec.invoke(connection,cmd),active);
-        } catch (IOException e) {
-            throw e;
         } catch (Exception e) {
-            throw new IOException("无法通过本机 ADB 打开安装器，请检查连接与授权");
+            if(!connected) throw new NotStarted("无法连接本机 ADB");
+            if(e instanceof IOException) throw (IOException)e;
+            throw new IOException("本机 ADB 应答中断，请检查车机提示");
         } finally {
             if(client!=null) try { client.getClass().getMethod("close").invoke(client); }
             catch (Exception ignored) {}
