@@ -79,15 +79,80 @@ final class UpdateInstaller {
             throw new IOException("请在系统页确认本机 ADB 地址和端口");
     }
 
-    // Resolve the APK handler inside the system installer package. The app grants
-    // read access itself; neither shell nor any file manager needs the private file.
+    private static final String STAGED="P7VA-install-[a-f0-9]{32}\\.apk";
+    private static final long RETAIN_MS=15*60*1000L;
+
     static String viewCommand(Uri uri,boolean direct) throws IOException {
-        if (!uri.toString().matches("content://com\\.xiaopeng\\.qa\\.camera\\.update/"
+        boolean download=uri.toString().matches("file:///storage/emulated/0/Download/"+STAGED);
+        if (!download && !uri.toString().matches("content://com\\.xiaopeng\\.qa\\.camera\\.update/"
                 +"[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
             throw new IOException("更新包地址无效");
-        return "am start -W --user current -a android.intent.action.VIEW "
+        return "am start -W --user "+(download?"0":"current")+" -a android.intent.action.VIEW "
                 +(direct?"-n "+INSTALLER+"/.PackageInstallerActivity":"-p "+INSTALLER)
                 +" -t "+MIME+" -d '"+uri+"'";
+    }
+
+    // Temporary MediaStore rows are separate from explicit "save to Download" copies.
+    private static SharedPreferences pending(Context c) {
+        return c.getSharedPreferences("p7_update_handoff",Context.MODE_PRIVATE);
+    }
+
+    private static void discard(Context app,Uri row,String name) {
+        try {
+            app.getContentResolver().delete(row,MediaStore.MediaColumns.DISPLAY_NAME+"=?",
+                    new String[]{name});
+            pending(app).edit().remove(name).apply();
+        } catch(RuntimeException ignored) {} // Retry on a later launch.
+    }
+
+    static void cleanup(Context app) {
+        long now=System.currentTimeMillis();
+        for(java.util.Map.Entry<String,?> e:pending(app).getAll().entrySet()) {
+            if(!e.getKey().matches(STAGED)) continue;
+            String[] fields=String.valueOf(e.getValue()).split(":");
+            if(fields.length!=3) continue;
+            try {
+                long created=Long.parseLong(fields[1]);
+                if(now>=created && now-created<RETAIN_MS && Integer.parseInt(fields[2])>ReleaseInfo.VERSION_CODE)
+                    continue;
+                discard(app,ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        Long.parseLong(fields[0])),e.getKey());
+            } catch(NumberFormatException ignored) {}
+        }
+    }
+
+    static boolean sameCopy(File file,AppUpdater.Release release) {
+        return file.isFile() && file.length()==release.apkSize
+                && release.sha256.equals(AppUpdater.sha256(file));
+    }
+
+    private static void launchDownload(Context app,File apk,AppUpdater.Release release,File dir,
+                                       Shell shell,java.util.function.BooleanSupplier active) throws Exception {
+        String name="P7VA-install-"+java.util.UUID.randomUUID().toString().replace("-","")+".apk";
+        File copy=new File(dir,name);
+        String command=viewCommand(Uri.fromFile(copy),directConfirmation(app));
+        Uri row;
+        try { row=writeDownload(app,apk,name); }
+        catch(Exception unavailable) { throw new NotStarted("无法准备 Download 安装副本"); }
+        boolean sent=false;
+        try {
+            String record=ContentUris.parseId(row)+":"+System.currentTimeMillis()+":"+release.versionCode;
+            if(!pending(app).edit().putString(name,record).commit())
+                throw new NotStarted("无法记录临时安装包");
+            if(!copy.isFile()) throw new NotStarted("车机不支持读取 Download 安装副本");
+            if(!copy.equals(copy.getCanonicalFile()) || !sameCopy(copy,release))
+                throw new IOException("Download 副本校验失败，已停止安装");
+            if(!active.getAsBoolean()) return;
+            sent=true;
+            checkReply(shell.exec(command));
+        } catch(NotStarted rejected) {
+            sent=false;
+            throw rejected;
+        } finally {
+            if(!sent) discard(app,row,name);
+            else new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    ()->new Thread(()->discard(app,row,name),"P7HandoffCleanup").start(),RETAIN_MS);
+        }
     }
 
     // Only definitive failures before a UI could open may trigger a second route.
@@ -107,13 +172,27 @@ final class UpdateInstaller {
 
     static void launchChecked(Context app, Uri uri, Shell shell,
                               java.util.function.BooleanSupplier active) throws Exception {
-        String command=viewCommand(uri,directConfirmation(app));
+        launchChecked(app,uri,null,null,shell,active);
+    }
+
+    static void launchChecked(Context app,Uri uri,File apk,AppUpdater.Release release,Shell shell,
+                              java.util.function.BooleanSupplier active) throws Exception {
         // Pairing may outlive this screen. Connect first without launching anything.
         try {
             if(!"ready".equals(String.valueOf(shell.exec("echo ready")).trim()))
                 throw new IOException();
         } catch(Exception offline) { throw new NotStarted("本机 ADB 未就绪"); }
         if(!active.getAsBoolean()) return;
+        // Only use the owner Download path from the owner profile. Other profiles
+        // retain the private read-only URI and never send a request across users.
+        if(release!=null && android.os.Process.myUserHandle().equals(android.os.UserHandle.getUserHandleForUid(0))) {
+            File dir=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if("/storage/emulated/0/Download".equals(dir.getAbsolutePath())) {
+                launchDownload(app,apk,release,dir,shell,active);
+                return;
+            }
+        }
+        String command=viewCommand(uri,directConfirmation(app));
         int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
         try { app.grantUriPermission(INSTALLER,uri,read); }
         catch(RuntimeException e) { throw new NotStarted("无法向系统安装器授权读取"); }
@@ -135,7 +214,7 @@ final class UpdateInstaller {
         }
     }
 
-    static void launchLocal(Context app, File apk, String host, int port,
+    static void launchLocal(Context app, File apk, AppUpdater.Release release, String host, int port,
                             java.util.function.BooleanSupplier active) throws IOException {
         Object client=null;
         boolean connected=false;
@@ -150,7 +229,7 @@ final class UpdateInstaller {
             Object connection=client;
             java.lang.reflect.Method exec=type.getMethod("exec",String.class);
             connected=true;
-            launchChecked(app,UpdateFileProvider.uriFor(app,apk),
+            launchChecked(app,UpdateFileProvider.uriFor(app,apk),apk,release,
                     cmd->(String)exec.invoke(connection,cmd),active);
         } catch (Exception e) {
             if(!connected) throw new NotStarted("无法连接本机 ADB");
@@ -181,11 +260,16 @@ final class UpdateInstaller {
         }
     }
 
-    // Export only on request. Don't expose partial downloads or overwrite files.
+    // Manual exports are not tracked or removed by the temporary handoff.
     static String save(Context c,File file,AppUpdater.Release release) throws Exception {
+        writeDownload(c,file,release.apkName);
+        return "已保存到 Download，请在文件管理器中打开 "+release.apkName+" 安装。删除应用内缓存不会删除此副本。";
+    }
+
+    private static Uri writeDownload(Context c,File file,String name) throws Exception {
         ContentResolver cr=c.getContentResolver();
         ContentValues v=new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME,release.apkName);
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
         v.put(MediaStore.MediaColumns.MIME_TYPE,MIME);
         v.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS);
         v.put(MediaStore.MediaColumns.IS_PENDING,1);
@@ -204,6 +288,6 @@ final class UpdateInstaller {
             try {cr.delete(dest,null,null);} catch(RuntimeException ignored) {}
             throw e;
         }
-        return "已保存到 Download，请在文件管理器中打开 "+release.apkName+" 安装。删除应用内缓存不会删除此副本。";
+        return dest;
     }
 }

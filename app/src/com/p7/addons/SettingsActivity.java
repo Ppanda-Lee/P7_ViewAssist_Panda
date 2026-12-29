@@ -236,7 +236,11 @@ public final class SettingsActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (savedInstanceState == null) {
             File cache = UpdateFileProvider.directory(getApplicationContext());
-            new Thread(() -> AppUpdater.clearInstalledUpdates(cache, ReleaseInfo.VERSION_CODE),
+            Context app=getApplicationContext();
+            new Thread(() -> {
+                AppUpdater.clearInstalledUpdates(cache, ReleaseInfo.VERSION_CODE);
+                UpdateInstaller.cleanup(app);
+            },
                     "P7UpdateCleanup").start();
         }
         if (savedInstanceState != null) {
@@ -3767,7 +3771,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showInstalledNotes() {
-        String notes="• 停车后点「立即安装」，优先通过本机 ADB 请求系统安装确认。\n\n"
+        String notes="• 停车后点「立即安装」，主用户优先在 Download 创建临时副本，复核后通过本机 ADB 请求系统安装确认。\n\n"
                 + "• 确定未启动时尝试交给已验证的鹏友助手。取消或结果不明时不重复弹窗。\n\n"
                 + "• 可在「更多安装方式」中手动选择安装或保存到 Download。影像和窗口设置不变。";
         new AlertDialog.Builder(this).setTitle(ReleaseInfo.VERSION+"  ·  本版更新说明")
@@ -4166,11 +4170,11 @@ public final class SettingsActivity extends Activity {
         offerInstallOptions("若未完成安装，可重试或换用其他方式。");
     }
 
-    private void startAdbInstaller(File apk, String host, int port) {
+    private void startAdbInstaller(File apk, AppUpdater.Release release, String host, int port) {
         final int attempt = ++installAttempt;
         final Context app = getApplicationContext();
         waitingForAdb = updateBusy = true;
-        installStatus("正在通过本机 ADB 打开安装器…");
+        installStatus("正在准备安装副本并通过本机 ADB 打开安装器…");
         poller.postDelayed(() -> {
             if (attempt != installAttempt || !waitingForAdb || isDestroyed()) return;
             ++installAttempt;
@@ -4180,7 +4184,7 @@ public final class SettingsActivity extends Activity {
         new Thread(() -> {
             Exception error = null;
             try {
-                UpdateInstaller.launchLocal(app, apk, host, port, () -> attempt == installAttempt);
+                UpdateInstaller.launchLocal(app, apk, release, host, port, () -> attempt == installAttempt);
             } catch (Exception e) {
                 error = e;
             }
@@ -4286,7 +4290,7 @@ public final class SettingsActivity extends Activity {
                         return;
                     }
                     if(method==UpdateInstaller.ADB) {
-                        startAdbInstaller(selected.file,host,port);
+                        startAdbInstaller(selected.file,release,host,port);
                         return;
                     }
                     boolean helper=method==UpdateInstaller.HELPER;

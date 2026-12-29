@@ -154,6 +154,69 @@ public class UpdateInstallTest {
         } finally {HelperPm.verified=false;ctrl.pause().stop().destroy();}
     }
 
+    @Test public void carDownloadLaunchIsOwnerOnlyAndStrictlyScoped() throws Exception {
+        String name="P7VA-install-"+"a".repeat(32)+".apk";
+        String path="/storage/emulated/0/Download/"+name;
+        Uri apk=Uri.parse("file://"+path);
+        String command=UpdateInstaller.viewCommand(apk,true);
+        assertEquals("am start -W --user 0 -a android.intent.action.VIEW "
+                +"-n com.android.packageinstaller/.PackageInstallerActivity "
+                +"-t application/vnd.android.package-archive -d 'file://"+path+"'",command);
+        assertTrue(UpdateInstaller.viewCommand(apk,false).contains("-p com.android.packageinstaller "));
+        for(String bad:new String[]{path.replace("/0/","/10/"),path+";id",path.replace(name,"manual.apk"),
+                path.replace(name,"../"+name),path.replace("Download","Documents")}) {
+            try {UpdateInstaller.viewCommand(Uri.parse("file://"+bad),true);fail(bad);}
+            catch(java.io.IOException expected) {}
+        }
+    }
+
+    @Test public void handoffRejectsSameLengthChangeAndMissingCopy() throws Exception {
+        java.nio.file.Path file=java.nio.file.Files.createTempFile("handoff",".apk");
+        try {
+            java.nio.file.Files.write(file,new byte[]{1,2,3});
+            String sha=AppUpdater.sha256(file.toFile());
+            AppUpdater.Release r=new AppUpdater.Release("P2.2.7","","","","P7_VA_P2.2.7.apk","",sha,3,20207,true);
+            assertTrue(UpdateInstaller.sameCopy(file.toFile(),r));
+            java.nio.file.Files.write(file,new byte[]{3,2,1});
+            assertFalse(UpdateInstaller.sameCopy(file.toFile(),r));
+            java.nio.file.Files.delete(file);
+            assertFalse(UpdateInstaller.sameCopy(file.toFile(),r));
+        } finally {java.nio.file.Files.deleteIfExists(file);}
+    }
+
+    @Test public void cleanupTracksOnlyStagedCopiesAfterUpgradeOrExpiry() {
+        Context app=RuntimeEnvironment.getApplication();
+        SharedPreferences prefs=app.getSharedPreferences("p7_update_handoff",Context.MODE_PRIVATE);
+        String installed="P7VA-install-"+"a".repeat(32)+".apk";
+        String fresh=installed.replace("aaaa","bbbb"), expired=installed.replace("aaaa","cccc");
+        long now=System.currentTimeMillis();
+        prefs.edit().putString(installed,"1:"+now+":20206").putString(fresh,"2:"+now+":20207")
+                .putString(expired,"3:"+(now-1000000)+":20207")
+                .putString("P7_VA_P2.2.6.apk","4:0:20206").commit();
+        java.util.Set<String> deleted=new java.util.HashSet<>();
+        ContentProvider media=new ContentProvider() {
+            public boolean onCreate(){return true;}
+            public String getType(Uri u){return null;}
+            public Uri insert(Uri u,ContentValues v){throw new AssertionError();}
+            public int update(Uri u,ContentValues v,String s,String[] args){throw new AssertionError();}
+            public android.database.Cursor query(Uri u,String[] p,String s,String[] args,String order){return null;}
+            public int delete(Uri u,String s,String[] args){
+                assertEquals("_display_name=?",s);
+                deleted.add(u.getLastPathSegment()+":"+args[0]);return 1;
+            }
+        };
+        android.content.pm.ProviderInfo info=new android.content.pm.ProviderInfo();
+        info.authority="media";
+        media.attachInfo(app,info);
+        org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("media",media);
+        UpdateInstaller.cleanup(app);
+        assertEquals(java.util.Set.of("1:"+installed,"3:"+expired),deleted);
+        assertFalse(prefs.contains(installed));
+        assertFalse(prefs.contains(expired));
+        assertTrue(prefs.contains(fresh));
+        assertTrue(prefs.contains("P7_VA_P2.2.6.apk"));
+    }
+
     @Test public void cleanupOnlyRemovesInstalledPrivatePackages() throws Exception {
         File dir = java.nio.file.Files.createTempDirectory("update-cache").toFile();
         String prefix = new String(new char[64]).replace('\0','f')+"-P7_VA_";
