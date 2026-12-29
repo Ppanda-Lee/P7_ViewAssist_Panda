@@ -42,7 +42,6 @@ final class UpdateInstaller {
     }
 
     private static final String INSTALLER = "com.android.packageinstaller";
-    private static final String CONFIRM = INSTALLER+".PackageInstallerActivity";
     // Signer of the reviewed XPHelper 2.9.2. Never auto-forward to a namesake.
     private static final String XP_CERT =
             "5e4e96af9538c25ad6591b6e56a9baaf61169791528dd61645ab4d80eedc4cdb";
@@ -63,13 +62,6 @@ final class UpdateInstaller {
         } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
     }
 
-    private static boolean directConfirmation(Context app) {
-        try {
-            ActivityInfo info=app.getPackageManager().getActivityInfo(new ComponentName(INSTALLER,CONFIRM),0);
-            return available(info) && (info.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM)!=0;
-        } catch (PackageManager.NameNotFoundException | RuntimeException e) { return false; }
-    }
-
     static final class NotStarted extends IOException {
         NotStarted(String reason) { super(reason); }
     }
@@ -82,13 +74,13 @@ final class UpdateInstaller {
     private static final String STAGED="P7VA-install-[a-f0-9]{32}\\.apk";
     private static final long RETAIN_MS=15*60*1000L;
 
-    static String viewCommand(Uri uri,boolean direct) throws IOException {
+    static String viewCommand(Uri uri) throws IOException {
         boolean download=uri.toString().matches("file:///storage/emulated/0/Download/"+STAGED);
         if (!download && !uri.toString().matches("content://com\\.xiaopeng\\.qa\\.camera\\.update/"
                 +"[a-f0-9]{64}-P7_VA_P[0-9]+\\.[0-9]+\\.[0-9]+\\.apk"))
             throw new IOException("更新包地址无效");
         return "am start -W --user "+(download?"0":"current")+" -a android.intent.action.VIEW "
-                +(direct?"-n "+INSTALLER+"/.PackageInstallerActivity":"-p "+INSTALLER)
+                +"-n "+INSTALLER+"/.PackageInstallerActivity"
                 +" -t "+MIME+" -d '"+uri+"'";
     }
 
@@ -130,7 +122,7 @@ final class UpdateInstaller {
                                        Shell shell,java.util.function.BooleanSupplier active) throws Exception {
         String name="P7VA-install-"+java.util.UUID.randomUUID().toString().replace("-","")+".apk";
         File copy=new File(dir,name);
-        String command=viewCommand(Uri.fromFile(copy),directConfirmation(app));
+        String command=viewCommand(Uri.fromFile(copy));
         Uri row;
         try { row=writeDownload(app,apk,name); }
         catch(Exception unavailable) { throw new NotStarted("无法准备 Download 安装副本"); }
@@ -192,7 +184,7 @@ final class UpdateInstaller {
                 return;
             }
         }
-        String command=viewCommand(uri,directConfirmation(app));
+        String command=viewCommand(uri);
         int read=Intent.FLAG_GRANT_READ_URI_PERMISSION;
         try { app.grantUriPermission(INSTALLER,uri,read); }
         catch(RuntimeException e) { throw new NotStarted("无法向系统安装器授权读取"); }

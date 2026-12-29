@@ -39,12 +39,12 @@ public class UpdateInstallTest {
     @Test public void localAdbLaunchUsesReadOnlyViewerAndRejectsErrors() throws Exception {
         Uri uri=Uri.parse("content://com.xiaopeng.qa.camera.update/"
                 +new String(new char[64]).replace('\0','b')+"-P7_VA_P2.2.5.apk");
-        String start=UpdateInstaller.viewCommand(uri,false);
-        assertTrue(start.startsWith("am start -W --user current -a android.intent.action.VIEW -p com.android.packageinstaller "));
+        String start=UpdateInstaller.viewCommand(uri);
+        assertTrue(start.startsWith("am start -W --user current -a android.intent.action.VIEW -n com.android.packageinstaller/.PackageInstallerActivity "));
         assertTrue(start.endsWith(" -d '"+uri+"'"));
         assertFalse(start.contains("appops"));
         assertFalse(start.contains("pm install"));
-        assertTrue(UpdateInstaller.viewCommand(uri,true).contains("-n com.android.packageinstaller/.PackageInstallerActivity "));
+        assertFalse(start.contains(" -p "));
         UpdateInstaller.checkReply("Starting: Intent\nStatus: ok\nActivity: installer");
         for(String reply:new String[]{null,"","Starting: Intent","Status: timeout","Activity not started","Exception"}) {
             try {UpdateInstaller.checkReply(reply);fail("unknown reply");}
@@ -55,7 +55,7 @@ public class UpdateInstallTest {
             try {UpdateInstaller.checkReply(reply);fail("expected explicit rejection");}
             catch(UpdateInstaller.NotStarted expected) {}
         }
-        try {UpdateInstaller.viewCommand(Uri.parse(uri+";bad"),false);fail("unexpected command");}
+        try {UpdateInstaller.viewCommand(Uri.parse(uri+";bad"));fail("unexpected command");}
         catch (java.io.IOException expected) {}
         class Grants extends ContextWrapper {
             int reads;
@@ -158,14 +158,14 @@ public class UpdateInstallTest {
         String name="P7VA-install-"+"a".repeat(32)+".apk";
         String path="/storage/emulated/0/Download/"+name;
         Uri apk=Uri.parse("file://"+path);
-        String command=UpdateInstaller.viewCommand(apk,true);
+        String command=UpdateInstaller.viewCommand(apk);
         assertEquals("am start -W --user 0 -a android.intent.action.VIEW "
                 +"-n com.android.packageinstaller/.PackageInstallerActivity "
                 +"-t application/vnd.android.package-archive -d 'file://"+path+"'",command);
-        assertTrue(UpdateInstaller.viewCommand(apk,false).contains("-p com.android.packageinstaller "));
+        assertFalse(command.contains(" -p "));
         for(String bad:new String[]{path.replace("/0/","/10/"),path+";id",path.replace(name,"manual.apk"),
                 path.replace(name,"../"+name),path.replace("Download","Documents")}) {
-            try {UpdateInstaller.viewCommand(Uri.parse("file://"+bad),true);fail(bad);}
+            try {UpdateInstaller.viewCommand(Uri.parse("file://"+bad));fail(bad);}
             catch(java.io.IOException expected) {}
         }
     }
