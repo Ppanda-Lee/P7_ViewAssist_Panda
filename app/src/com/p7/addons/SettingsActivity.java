@@ -97,11 +97,10 @@ public final class SettingsActivity extends Activity {
             + "没有提示不代表盲区无车。可在「系统 → 影像保护」查看左右盲区信号。\n"
             + SettingsLayout.PARK_TITLE + "\n" + SettingsLayout.PARK_DESCRIPTION + "，可提前关闭。\n"
             + "浮窗总开关：首次开启会尝试通过 ADB 自动授权相机与悬浮窗权限。\n"
-            + "请停车后调节。在「主窗取景方式」选择预设视野，点「主窗调节」切换视野和本侧镜像。自由布局由两侧共用。\n"
+            + "请停车后调节。在「主窗取景方式」选择预设视野，点「主窗调节」切换视野和本侧镜像。自由布局下，左右主窗和左右副窗分别记忆位置。\n"
             + "在「窗口布局」点主窗或副窗，双击实景调整取景。关闭「副窗同步主窗」后，在「打灯＋预警」或副窗左上角选独立视野。原生鱼眼不做畸变校正，镜像跟随同侧。\n"
             + "自由布局下，双击实景进入编辑，可拖边调整窗口形状。\n"
             + "在「画面」中点左侧或右侧视角，单指拖动、双指缩放。旋转请进入「高级调节」。\n"
-            + "位置同步：单窗共用拖动位置，双窗单独记忆。\n"
             + "冻结与采集在「高级调节」的「调试模式」中。系统页也可停车采集。\n"
             + "ADB 地址可在系统页设置。主题跟随车机昼夜状态。";
 
@@ -1643,7 +1642,7 @@ public final class SettingsActivity extends Activity {
 
     private void manualWindows(LinearLayout content) {
         LinearLayout card=makeCard();
-        TextView title=settingText("自由布局",layout.titleSize,cText,true);
+        TextView title=settingText("自由布局 · 四个窗口分别记忆位置",layout.titleSize,cText,true);
         title.setPadding(0,dp(12),0,dp(6));
         card.addView(title);
         addCardDivider(card);
@@ -3425,7 +3424,7 @@ public final class SettingsActivity extends Activity {
                     String correction=dewarp<=0?"关":p.correction<0?LEVELS[Math.min(dewarp,3)]:p.correction+"%";
                     String mode=fish?ViewProfile.NAMES[p.family()<0?p.preset:p.family()]:SettingsLayout.VIEW_MODES[2];
                     viewSummary[i].setText(fish?mode+(p.preset==ViewProfile.CUSTOM?" · 已微调":"")
-                            +"  ·  校正 "+correction+(ProfileStore.mirror(prefs,i==0)?"  ·  镜像开":"  ·  镜像关"):"自由布局  ·  左右共用");
+                            +"  ·  校正 "+correction+(ProfileStore.mirror(prefs,i==0)?"  ·  镜像开":"  ·  镜像关"):"自由布局  ·  位置独立");
                 }
             }
             if (swDewarp != null) {

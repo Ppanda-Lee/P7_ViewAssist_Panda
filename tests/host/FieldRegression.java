@@ -23,7 +23,96 @@ public class FieldRegression {
     static ViewProfile down(ViewProfile v) {
         return new ViewGesture.Limits(v,true,800,v.raw()?450:502,240).drag(v,true,0,.05,1);
     }
+    static DisplayPolicy poll(String dump,int gear) {
+        DisplayPolicy p=OverlayGuard.signals=new DisplayPolicy(100);
+        p.vehicleStart(9700);
+        p.vehicleReply(dump,9750);
+        if(gear>0) p.gearSample(gear,false,9750);
+        // Stock SignalGate failed to decode a component on this pass.
+        p.focusSample(false,false,9750);
+        p.vehicleFinish(9760);
+        p.lamp(true,false,9900);
+        p.lamp(false,false,9900);
+        return p;
+    }
+    static void timeouts() {
+        String focus="  mCurrentFocus = Window{ab12 u0 nav.pkg/.Map}";
+        String activity="mResumedActivity: ActivityRecord{a u0 nav.pkg/.Map t4}";
+        DisplayPolicy p=poll(focus,4);
+        check("spaced focus with valid gear: "+OverlayGuard.status(),"信号正常".equals(OverlayGuard.status()));
+        p=poll(activity,1);
+        check("resumed activity only: "+OverlayGuard.status(),"信号正常".equals(OverlayGuard.status()));
+        check("activity sample labelled",OverlayGuard.report().contains("活动记录"));
+        p.vehicleStart(9950);
+        p.vehicleReply("mCurrentFocus=null",9951);
+        p.focusSample(false,false,9952);
+        p.vehicleFinish(9953);
+        check("bad reply never refreshes focus",p.focusAt==9750);
+        check("unrefreshed activity still expires",DisplayPolicy.STALE.equals(p.reason(13001,true)));
+        for(String dump:new String[]{"mCurrentFocus=null","mCurrentFocus = Window{aa u0 StatusBar}",
+                "mResumedActivity: null","mCurrentFocus=null\n"+activity,"","mResumedActivity: ActivityRecord{ab u0 nav.pkg/",
+                activity+"\n"+activity.replace("nav.pkg","other.pkg")}) {
+            p=poll(dump,4);
+            check("missing or ambiguous focus stays blocked "+dump,DisplayPolicy.STALE.equals(p.reason(10000,true)));
+        }
+        p=poll(focus,0);
+        check("no synthetic gear",DisplayPolicy.STALE.equals(p.reason(10000,true)));
+        check("missing gear diagnostic",OverlayGuard.report().contains("超时来源  挡位\n"));
+        p.gearSample(1,true,9990);
+        check("valid fallback gear reported",OverlayGuard.report().contains("灯路挡位 10 ms")
+                && !OverlayGuard.report().contains("超时来源"));
+        poll("",4);
+        check("missing focus diagnostic",OverlayGuard.report().contains("超时来源  前台窗口"));
+        poll("",0);
+        check("both missing diagnostic",OverlayGuard.report().contains("超时来源  挡位和前台窗口"));
+        p=poll(focus,3);
+        check("R wins",DisplayPolicy.R.equals(p.reason(10000,true)));
+        p=poll(focus+"\n"+activity.replace("nav.pkg","com.xiaopeng.xmart.camera"),4);
+        check("split camera wins",DisplayPolicy.FACTORY.equals(p.reason(10000,true)));
+    }
+    static DewarpGles.Lens lens(String name)throws Exception {
+        Field f=DewarpGles.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return (DewarpGles.Lens)f.get(null);
+    }
+    static void projectionTicks()throws Exception {
+        check("guard rejects missing and invalid side",!BranchFisheyeHook.isSide(null)
+                && !BranchFisheyeHook.isSide("") && !BranchFisheyeHook.isSide("BOTH")
+                && BranchFisheyeHook.isSide("RIGHT") && BranchFisheyeHook.isSide("LEFT"));
+        Class<?> sp=android.content.SharedPreferences.class;
+        android.content.SharedPreferences prefs=(android.content.SharedPreferences)Proxy.newProxyInstance(
+            sp.getClassLoader(),new Class<?>[]{sp},(o,m,a)->{
+                if("contains".equals(m.getName()))return false;
+                if("getInt".equals(m.getName())&&a[0].toString().endsWith("preset"))return ViewProfile.ROAD;
+                return a[1];
+            });
+        DewarpGles.configure(true,3,"LEFT","RIGHT",prefs,false);
+        DewarpGles.Lens left=lens("primary"),right=lens("secondary");
+        check("two projected outputs",left.road!=null&&right.road!=null&&left.strength>0&&right.strength>0);
+        DewarpGles.configure(true,3,null,"RIGHT",prefs,false);
+        check("tick missing P must not expose wide raw frame",lens("primary")==left);
+        DewarpGles.configure(true,3,"LEFT",null,prefs,false);
+        check("tick missing S must not expose wide raw frame",lens("secondary")==right);
+        check("each missed direction counted once","1 次 / 1 次".equals(DewarpGles.holds()));
+        DewarpGles.hidden("P");
+        DewarpGles.configure(true,3,null,"RIGHT",prefs,false);
+        check("hidden P stays clear, S remains projected",lens("primary")==null&&lens("secondary")==right);
+        DewarpGles.configure(true,3,"RIGHT","LEFT",prefs,false);
+        check("confirmed switch updates immediately",lens("primary")==right&&lens("secondary")==left);
+        DewarpGles.configure(true,0,"LEFT",null,prefs,false);
+        check("raw capture still disables correction",lens("primary").strength==0&&lens("secondary")==null);
+        DewarpGles.configure(true,3,"LEFT","RIGHT",prefs,false);
+        DewarpGles.resetSlots();
+        DewarpGles.configure(true,3,null,null,prefs,false);
+        check("no carry between connections",lens("primary")==null&&lens("secondary")==null
+                && "0 次 / 0 次".equals(DewarpGles.holds()));
+        DewarpGles.configure(true,3,"LEFT","RIGHT",prefs,false);
+        DewarpGles.configure(false,0,null,null,prefs,false);
+        check("explicit off clears projection",lens("primary")==null&&lens("secondary")==null);
+    }
     public static void main(String[] args)throws Exception {
+        timeouts();
+        projectionTicks();
         FieldRegression s=new FieldRegression();
         persistent(true);
         check("persistent L/R: right indicator must not exchange feeds",

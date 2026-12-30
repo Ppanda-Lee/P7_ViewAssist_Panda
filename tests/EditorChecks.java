@@ -169,7 +169,41 @@ public final class EditorChecks {
         check(d.profile(1).sameView(zoom) && d.choice(0)==1,"restore raw after sync");
         System.out.println("PASS: per-side mirror, raw warning crop, continuous drag, cancellation and release");
     }
+    static void freePositions() {
+        SharedPreferences p=preferences();
+        p.edit().putInt("pa_overlay_w",720).putBoolean("pa_overlay_pos_recorded",true)
+                .putInt("pa_overlay_pos_x",440).putInt("pa_overlay_pos_y",220)
+                .putInt("pb_last_pos_x",77).putInt("pb_last_pos_y",80).apply();
+        for(String slot:new String[]{"pa_","pb_"}) {
+            int base=slot.equals("pa_")?100:200;
+            for(String side:new String[]{"RIGHT","LEFT"}) {
+                boolean l=side.equals("LEFT");
+                String key=slot+(l?"l_":"r_");
+                check(FreePosition.readPrefix(p,slot,side).equals(slot),"inherit only legacy geometry");
+                p.edit().putBoolean(key+"overlay_pos_recorded",true).putInt(key+"overlay_pos_x",base+(l?1:2)).apply();
+                check(FreePosition.readPrefix(p,slot,side).equals(slot),"ignore incomplete coordinate pair");
+                p.edit().putInt(key+"overlay_pos_y",base+(l?3:4)).apply();
+                if(slot.equals("pa_")) {
+                    check(FreePosition.primaryKey(side,"overlay_pos_x").equals(key+"overlay_pos_x"),"edit direction");
+                    check(FreePosition.primaryKey(l?"left_":"right_","last_pos_y").equals(key+"last_pos_y"),"drag direction");
+                }
+            }
+        }
+        for(int i=0;i<20;i++) {
+            boolean l=i%2==0;
+            String slot=i%4<2?"pa_":"pb_";
+            int base=slot.equals("pa_")?100:200;
+            String key=FreePosition.readPrefix(p,slot,l?"LEFT":"RIGHT");
+            check(p.getInt(key+"overlay_pos_x",-1)==base+(l?1:2)
+                    && p.getInt(key+"overlay_pos_y",-1)==base+(l?3:4),"switch side "+i);
+        }
+        check(FreePosition.readPrefix(p,"pa_",null).equals("pa_"),"never infer a side from stale data");
+        SharedPreferences.Editor edit=p.edit();
+        FreePosition.reset(edit);edit.apply();
+        check(p.getAll().size()==1 && p.getInt("pa_overlay_w",0)==720,"reset position including old fallback only");
+    }
     public static void main(String[] args) {
+        freePositions();
         for(boolean left:new boolean[]{true,false}) {
             SharedPreferences store=preferences();
             ViewProfile legacy=new ViewProfile(4,-100,23,80,400,73);

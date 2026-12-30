@@ -561,7 +561,7 @@ public final class BranchFisheyeHook {
         }
     }
 
-    private static boolean isSide(Object side) {
+    public static boolean isSide(Object side) {
         return side instanceof String && ("LEFT".equalsIgnoreCase((String) side)
                 || "RIGHT".equalsIgnoreCase((String) side));
     }

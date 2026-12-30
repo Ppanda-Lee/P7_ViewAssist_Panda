@@ -52,7 +52,7 @@ final class SettingsLayout {
     static final String PARK_TITLE = "P 挡自动弹窗";
     static final String[] VIEW_MODES={ViewGesture.label(0),ViewGesture.label(1),"自由布局"};
     static final String FREE_HINT="双击画面编辑取景，拖动边缘改变形状";
-    static final String[] MANUAL_STEPS={"拖动窗口移位，双击画面进入编辑。","左右滑动画面，双指缩放，拖动边缘改变窗口形状。","再次双击保存，点右下角「完成」退出。"};
+    static final String[] MANUAL_STEPS={"点上方按钮选择窗口，拖动到想要的位置。","双击画面进入编辑，单指移动画面，双指缩放，拖边调整大小。","再次双击保存，点右下角「完成」退出。"};
     static final String PARK_DESCRIPTION = "收到开门预警时，显示对应侧影像\n确认副驾有人时，显示双侧影像 15 秒";
 
     // Keep asymmetric preferences intact until the driver operates the merged switch.

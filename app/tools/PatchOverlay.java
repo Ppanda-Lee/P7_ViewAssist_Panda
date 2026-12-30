@@ -50,6 +50,61 @@ public final class PatchOverlay {
         once(text.substring(start,end),signature+"\n    "+body);
     }
 
+    private static final String POSITION="Lcom/p7/addons/FreePosition;->";
+
+    // Position recording, legacy edit and drag used hard-coded primary keys.
+    void primaryPositionKeys(String side,String pos,String last) {
+        for(String suffix:new String[]{"overlay_pos_x","overlay_pos_y","overlay_pos_recorded","last_pos_x","last_pos_y"}) {
+            String key=suffix.startsWith("last")?last:pos;
+            once("const-string "+key+", \"pa_"+suffix+"\"",
+                    "const-string "+key+", \""+suffix+"\"\n    invoke-static {"+side+", "+key+"}, "+
+                    POSITION+"primaryKey(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;\n    move-result-object "+key);
+        }
+    }
+
+    void freePositions() throws IOException {
+        // v2 is still the shared size prefix. Before the position lookup,
+        // choose the explicit editor side or the current physical camera.
+        after(".line 1927\n    :cond_68",String.join("\n    ",
+                "iget-boolean v6, p0, "+S+"->slotEditActive:Z",
+                "if-eqz v6, :p7_free_live",
+                "iget-object v6, p0, "+S+"->slotEditSide:Ljava/lang/String;",
+                "goto :p7_free_read",":p7_free_live",
+                "const-string v6, \"P\"",
+                "invoke-virtual {v6, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z",
+                "move-result v6","if-eqz v6, :p7_free_secondary",
+                "iget-object v6, p0, "+S+"->slotPSide:Ljava/lang/String;",
+                "goto :p7_free_read",":p7_free_secondary",
+                "iget-object v6, p0, "+S+"->slotSSide:Ljava/lang/String;",":p7_free_read",
+                "invoke-static {v0, v2, v6}, "+POSITION+
+                    "readPrefix(Landroid/content/SharedPreferences;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                "move-result-object v2"));
+        primaryPositionKeys("v2","v3","v3");
+        primaryPositionKeys("v4","v9","v5");
+        for(String line:new String[]{".line 4093",".line 6894\n    :cond_83"})
+            after(line,
+                    "invoke-static {v0}, "+POSITION+"reset(Landroid/content/SharedPreferences$Editor;)V");
+        save();
+        load("CameraOverlayService$19");
+        primaryPositionKeys("v1","v10","v10");
+        save();
+
+        // The drag handler already writes the directional copy in lines
+        // 6528 onward. Remove only its earlier duplicate shared write.
+        load("CameraOverlayService$BsdEditWindow$4");
+        int start=text.indexOf(".line 6524"),end=text.indexOf(".line 6528",start);
+        once(text.substring(start,end),"const-string v3, \"overlay_pos_x\"\n    "+
+                "const-string v4, \"overlay_pos_y\"\n    const-string v5, \"overlay_pos_recorded\"\n\n    ");
+        save();
+        load("CameraOverlayService$BsdEditWindow");
+        // The frame prefix already carries both slot and camera. Change only
+        // x/y, recorded and last x/y. Width/height keep their existing keys.
+        start=text.indexOf(".line 6274");end=text.indexOf(".line 6280",start);
+        String coords=text.substring(start,end);
+        if(coords.split("->geoPrefix:",-1).length!=6) throw new IllegalStateException("editor position fields");
+        once(coords,coords.replace("->geoPrefix:","->bsdPrefix:"));
+    }
+
     void patch() throws IOException {
         load("CameraTestActivity");
         after("invoke-virtual {p0, p1}, "+BASE+"CameraTestActivity;->setContentView(I)V",
@@ -133,6 +188,16 @@ public final class PatchOverlay {
                 ".line 4762\n    "+call("","sessionDelay()J")+"\n    move-result-wide v0");
         before("new-instance v1, "+BASE+"SignalMonitor;",call("p0","begin(Ljava/lang/Object;)V"));
         enter(".method private stopLinkInternal()V",call("","end()V"));
+        // normSide maps an absent direction to LEFT. Do not write that stock
+        // transform to a surface that is still displaying an assigned side.
+        after(".line 3735\n    :cond_12",
+                "invoke-static/range {p2 .. p2}, Lcom/p7/addons/BranchFisheyeHook;->isSide(Ljava/lang/Object;)Z\n    "+
+                "move-result v4\n    if-nez v4, :p7_valid_side\n    return-void\n    :p7_valid_side");
+        // Notify the projection only after removal on the main thread.
+        after(".line 2066\n    invoke-direct {p0}, "+S+"->removeOverlay()V",
+                "const-string v0, \"P\"\n    invoke-static {v0}, Lcom/p7/addons/DewarpGles;->hidden(Ljava/lang/String;)V");
+        after(".line 2068\n    :cond_2f\n    const/4 p1, 0x1\n\n    invoke-direct {p0, p1}, "+S+"->destroySecondaryWindow(Z)V",
+                "const-string v0, \"S\"\n    invoke-static {v0}, Lcom/p7/addons/DewarpGles;->hidden(Ljava/lang/String;)V");
         enter(".method public onDestroy()V",call("","end()V")+
                 "\n    invoke-static {p0}, Lcom/p7/addons/BranchFisheyeHook;->releaseService(Ljava/lang/Object;)V");
         String check=call("p0","blocked(Ljava/lang/Object;)Z")+"\n    move-result v0\n    if-eqz v0, :p7_continue\n    ";
@@ -209,7 +274,8 @@ public final class PatchOverlay {
 
         // Preserve current lamp demand when the original code would discard a
         // turn edge during a factory view. applyAssignment still suppresses it.
-        load("CameraOverlayService$BsdEditWindow");
+        load("CameraOverlayService");
+        freePositions();
         before("invoke-interface {v0, v1, v2}, "+addWindow,
                 "invoke-static {v1}, Lcom/p7/addons/OverlayCorners;->applyWindow(Landroid/view/View;)V");
         after("iput-object v9, v0, "+BASE+"CameraOverlayService$BsdEditWindow;->closeView:Landroid/view/View;",

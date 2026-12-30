@@ -313,6 +313,7 @@ public final class OverlayGuard {
         secondaryPanel.run();
         WarningBars.clear();
         BranchBrightnessHook.reset();
+        DewarpGles.resetSlots();
         if (signals!=null) carryReverse=signals.reversePending();
         signals = null;
         serviceRef = null;
@@ -501,11 +502,13 @@ public final class OverlayGuard {
         String channel = p.lampPoll.failed() ? (p.vehiclePoll.failed() ? "灯光和车辆" : "灯光")
                 : p.vehiclePoll.failed() ? "车辆" : "";
         String warning = channel.isEmpty() ? "" : channel+"查询已连续失败至少 3 次，请检查 ADB 地址、端口和授权。\n";
-        return warning+status()+"\n"+p.vehicleReport(now())+"\n最近有效采样距今   挡位 "+age(p.gearAt)+"    前台 "+age(p.focusAt)
+        long t=now();
+        return warning+status()+"\n"+p.vehicleReport(t)+"\n"+p.sampleReport(t)
                 +"\n左灯 "+age(p.leftAt)+"    右灯 "+age(p.rightAt)
                 +(p.awaitingFirstLamps(now())?"    查询有挡位，未返回左右灯记录":"")
                 +"\n全景模式写入前拦截 · 本次连接最近原因  "+(lastModeBlock==null?"—":lastModeBlock)
                 +"\n相机输入 "+age(inputAt)+"    GL 主 / 副 "+age(primaryAt)+" / "+age(secondaryAt)
-                +"\n窗口主 / 副 "+FrameWatch.report();
+                +"\n窗口主 / 副 "+FrameWatch.report()
+                +"\n方向缺失时保留取景   主窗 / 副窗  "+DewarpGles.holds();
     }
 }

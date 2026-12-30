@@ -18,6 +18,7 @@ final class DisplayPolicy {
     private int passengerGear;
     private long passengerPollAt;
     private boolean factoryInReply, gotGear, gotVehicleGear, gotFocus;
+    private String focusFallback, focusSource="未采到";
     private long waitingForGearAt, gearWaitDeadline, vehicleStartedAt;
     private boolean lampGearDecoded, gearWaitExpired;
     // Only a verified current gear from the same query can confirm a live
@@ -46,6 +47,22 @@ final class DisplayPolicy {
             "(BCM_[LR]TURNLAMP_ST|VCU_CURRENT_GEARLEV)"+FIELD+"([0-9]{1,5})"+END);
     private static final Pattern CAMERA_ACTIVITY = Pattern.compile(
             "\\b(?:mCurrentFocus|mResumedActivity)\\b[^\\r\\n]*?\\bcom\\.xiaopeng\\.xmart\\.camera(?=[/\\s}]|$)");
+    // A partial dump, a null focus or multiple resumed windows cannot prove
+    // which activity is foreground. Never reuse a previous reply.
+    private static final String COMPONENT="[0-9a-fA-F]+[ \\t]+u\\d+[ \\t]+[a-zA-Z_][\\w.]*"
+            +"/\\.?[a-zA-Z_$][\\w.$]*(?:[ \\t]+[^}\\r\\n]*)?\\}[ \\t]*$";
+    private static final Pattern WINDOW_RECORD=Pattern.compile(
+            "(?m)^[ \\t]*mCurrentFocus[ \\t]*=[ \\t]*Window\\{"+COMPONENT);
+    private static final Pattern ACTIVITY_RECORD=Pattern.compile(
+            "(?m)^[ \\t]*mResumedActivity[ \\t]*[:=][ \\t]*ActivityRecord\\{"+COMPONENT);
+    private static String alternateFocus(String text) {
+        if(text==null) return null;
+        boolean window=text.contains("mCurrentFocus");
+        String key=window?"mCurrentFocus":"mResumedActivity";
+        if(text.indexOf(key)!=text.lastIndexOf(key)) return null;
+        if(!(window?WINDOW_RECORD:ACTIVITY_RECORD).matcher(text).find()) return null;
+        return window?"窗口":"活动记录";
+    }
 
     synchronized void lampReply(String reply, long now) {
         lampPoll.reply(reply);
@@ -75,6 +92,7 @@ final class DisplayPolicy {
     synchronized void vehicleStart(long now) {
         vehicleStartedAt=now;
         gotGear=gotVehicleGear=gotFocus=factoryInReply=false;
+        focusFallback=null;
         parking.start();
         vehiclePoll.start();
     }
@@ -86,11 +104,14 @@ final class DisplayPolicy {
         // The stock parser stops at the first focused window. In split
         // screen another activity can own focus while 360 is still resumed.
         factoryInReply = reply!=null && CAMERA_ACTIVITY.matcher(reply).find();
+        focusFallback=alternateFocus(reply);
         if (factoryInReply) visibility(true,true,now);
     }
 
     synchronized void focusSample(boolean on, boolean parsed, long now) {
-        if (!parsed && !factoryInReply) return;
+        if (!parsed && !factoryInReply && focusFallback==null) return;
+        focusSource=factoryInReply?"原厂影像":parsed?"窗口":focusFallback;
+        focusFallback=null;
         visibility(true,on || factoryInReply,now);
         gotFocus=true;
         focusAt=now;
@@ -168,6 +189,15 @@ final class DisplayPolicy {
         return "挡位 "+(g==1?"D":g==2?"N":g==3?"R":g==4?"P":"未知")+"    "+parking.report(now)
                 +"\n原厂前台 "+(factory?"是":fresh(focusAt,now)?"否":"未知")+"    窄路窗口 "+(narrow?"是":"未检测到");
     }
+
+    synchronized String sampleReport(long now) {
+        boolean gearMissing=effectiveGear(now)<=0, focusMissing=!fresh(focusAt,now);
+        String missing=gearMissing?(focusMissing?"挡位和前台窗口":"挡位"):"前台窗口";
+        return (now-start>FRESH_MS && (gearMissing || focusMissing)?"超时来源  "+missing+"\n":"")
+                +"最近有效采样距今   挡位 "+age(gearAt,now)+"    灯路挡位 "+age(lampGearAt,now)
+                +"    前台 "+age(focusAt,now)+"（"+focusSource+"）";
+    }
+    private static String age(long at,long now) { return at==0?"—":Math.max(0,now-at)+" ms"; }
 
     // One writer per existing worker. An empty reply or a thrown query counts
     // only once. A valid transport reply does not imply fresh vehicle data.

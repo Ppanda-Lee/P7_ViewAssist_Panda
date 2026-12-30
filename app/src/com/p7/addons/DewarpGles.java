@@ -38,6 +38,20 @@ public final class DewarpGles {
         }
     }
     private static volatile Lens primary, secondary;
+    private static volatile int heldP,heldS;
+
+    static String holds() { return heldP+" 次 / "+heldS+" 次"; }
+    static void resetSlots() {
+        primary=secondary=null;
+        heldP=heldS=0;
+        revision=savedLevel=-1;
+        config=0;
+    }
+    // Called after the host has actually been removed on the main thread.
+    public static void hidden(String slot) {
+        if("P".equals(slot)) primary=null;
+        if("S".equals(slot)) secondary=null;
+    }
     // One atomic snapshot keeps fixed and adaptive filtering mutually exclusive.
     private static volatile int lighting;
     static void night(boolean enabled, boolean raw) {
@@ -72,8 +86,17 @@ public final class DewarpGles {
             warningRight=lens(prefs,false,level,true);
             revision=rev; savedLevel=level;
         }
-        primary=fisheye ? select(sideP,false) : null;
-        secondary=fisheye ? select(sideS,mixed) : null;
+        // A failed side read is not a hide event. The TextureView still uses
+        // the projection aperture. Sending zero here would expose a raw frame.
+        Lens p=primary,s=secondary;
+        if(fisheye && level>0 && parseSide(sideP)==0 && p!=null && p.strength>0) {
+            sideP=sideName(p.side);
+            heldP++;
+        } else primary=fisheye ? select(sideP,false) : null;
+        if(fisheye && level>0 && parseSide(sideS)==0 && s!=null && s.strength>0) {
+            sideS=sideName(s.side);
+            heldS++;
+        } else secondary=fisheye ? select(sideS,mixed) : null;
         int state = encode(Build.VERSION.SDK_INT, fisheye, level, sideP, sideS);
         if (state != config) {
             config = state;
@@ -83,8 +106,8 @@ public final class DewarpGles {
     }
 
     private static Lens select(String side,boolean warning) {
-        Lens l="LEFT".equals(side)?(warning?warningLeft:leftLens):
-                "RIGHT".equals(side)?(warning?warningRight:rightLens):null;
+        Lens l="LEFT".equalsIgnoreCase(side)?(warning?warningLeft:leftLens):
+                "RIGHT".equalsIgnoreCase(side)?(warning?warningRight:rightLens):null;
 
         return l!=null && (Build.VERSION.SDK_INT<33 || l.road!=null || l.rearFit) ? l : null;
     }
