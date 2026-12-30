@@ -11,7 +11,7 @@ final class PassengerSeatPopup {
     private static final Pattern EVENT = Pattern.compile(
             DisplayPolicy.EVENT+"SRS_PSNGR_OCCUPANCY_ST\\b[^\\r\\n]*");
     private static final Pattern VALUE = Pattern.compile(
-            "(?:\\bint32Values:\\s*\\[\\s*(1|0|true|false)\\s*\\]|\\bvalue=\\s*(1|0|true|false)(?=[\\s,}\\]]|$))",
+            "(?:\\bint32Values:\\s*\\[\\s*(1|0|true|false)\\s*\\]|\\bvalue[ \\t]*=[ \\t]*(1|0|true|false)"+DisplayPolicy.END+")",
             Pattern.CASE_INSENSITIVE);
     private int sample = -1, count;
     private boolean fired;

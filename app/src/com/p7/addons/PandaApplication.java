@@ -8,16 +8,16 @@ import java.io.File;
 
 /** Run before the launcher, overlay service or signal receiver can read preferences. */
 public final class PandaApplication extends Application {
-    private static final String RESET = "reset_20301_done";
+    private static final String RESET = "reset_20302_done";
 
     @Override public void onCreate() {
         super.onCreate();
-        resetFor231(this, ReleaseInfo.VERSION_CODE);
+        resetFor232(this, ReleaseInfo.VERSION_CODE);
     }
 
-    static void resetFor231(Context app, int versionCode) {
+    static void resetFor232(Context app, int versionCode) {
         // Exact release only. Users skipping this build keep their settings too.
-        if (versionCode != 20301) return;
+        if (versionCode != 20302) return;
         SharedPreferences prefs = app.getSharedPreferences("cameraassist", MODE_PRIVATE);
         if (prefs.getBoolean(RESET, false)) return;
 

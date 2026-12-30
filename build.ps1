@@ -39,8 +39,11 @@ Assert-ExitCode 'compile'
 $checks=Get-ChildItem tests -Filter '*Checks.java' -File
 & "$bin\javac.exe" -encoding UTF-8 -classpath "$classes;$Platform" -d "$work\tests" $checks.FullName
 Assert-ExitCode 'compile checks'
+Copy-Item -LiteralPath 'app/base/smali' -Destination "$work\smali" -Recurse
+& "$bin\java.exe" 'app/tools/PatchOverlay.java' "$work\smali"
+Assert-ExitCode 'apply hooks'
 foreach ($test in $checks) {
-    & "$bin\java.exe" -cp "$work\tests;$classes;$Platform" ("com.p7.addons."+$test.BaseName)
+    & "$bin\java.exe" "-Dp7.smali=$work\smali" -cp "$work\tests;$classes;$Platform" ("com.p7.addons."+$test.BaseName)
     Assert-ExitCode $test.Name
 }
 if ($TestOnly) {return}
@@ -50,9 +53,6 @@ if (!$Smali) {throw 'Set P7_SMALI_CLASSPATH (smali 3.0.10 and dependencies)'}
 Assert-ExitCode 'jar'
 & "$Tools\d8.bat" --min-api 29 --lib $Platform --output "$work\dex" "$work\addons.jar"
 Assert-ExitCode 'D8'
-Copy-Item -LiteralPath 'app/base/smali' -Destination "$work\smali" -Recurse
-& "$bin\java.exe" 'app/tools/PatchOverlay.java' "$work\smali"
-Assert-ExitCode 'apply hooks'
 & "$bin\java.exe" -cp $Smali com.android.tools.smali.smali.Main a "$work\smali" -o "$work\stage\classes.dex"
 Assert-ExitCode 'assemble'
 Copy-Item -LiteralPath "$work\dex\classes.dex" -Destination "$work\stage\classes2.dex"

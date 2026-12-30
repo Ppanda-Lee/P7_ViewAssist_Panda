@@ -6,6 +6,8 @@
 
 **完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
+**[P2.3.2 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.2)**　**本次升级将再次重置数据，请提前记录设置并停车重新授权 ADB。** 增强车辆信号解析，预览增加首帧等待与停更遮挡，关闭浮窗卡顿保护需要确认。[更新及重置说明](CHANGELOG.md)
+
 **[P2.3.1 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.1)**　**首次启动将重置应用数据，请先记录自定义设置，停车后重新确认 ADB 授权。** 左侧后视镜默认角度调整为 16°，修复退出盲区常显后同侧打灯不弹窗的问题。[重置范围及更新说明](CHANGELOG.md)
 
 **[P2.3.0 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.0)**　新年熊猫图标，优化盲区窗口、灯光状态和中后视野，恢复单指全向拖动。尚未实车验证。[详细说明](CHANGELOG.md)

@@ -2128,6 +2128,7 @@ public final class SettingsActivity extends Activity {
             Windows(boolean onlyWarning) { first=onlyWarning?1:0; }
             final FrameLayout[] hosts=new FrameLayout[count];
             final android.view.TextureView[] feeds=new android.view.TextureView[count];
+            final TextView[] covers=new TextView[count];
             final WindowManager.LayoutParams[] params=new WindowManager.LayoutParams[count];
             boolean scheduled;
             void update() {
@@ -2242,6 +2243,10 @@ public final class SettingsActivity extends Activity {
                 OverlayCorners.apply(host);
                 feeds[i]=new android.view.TextureView(SettingsActivity.this);
                 host.addView(feeds[i],new FrameLayout.LayoutParams(-1,-1));
+                TextView cover=covers[i]=text(PreviewStatus.CONNECTING.message,16,0xffe1e4e9,false);
+                cover.setGravity(Gravity.CENTER);
+                cover.setBackgroundColor(0xff111316);
+                host.addView(cover,new FrameLayout.LayoutParams(-1,-1));
                 TextView title=text(draft.title(i),14,0xffffffff,true);
                 title.setPadding(16,10,16,10);
                 title.setBackground(rounded(0xb315161a,0,12));
@@ -2321,6 +2326,12 @@ public final class SettingsActivity extends Activity {
                     live=null;remove();refreshPreviewState();
                     if(reason!=null) Toast.makeText(SettingsActivity.this,reason,Toast.LENGTH_SHORT).show();
                 },java.util.Arrays.copyOfRange(feeds,first,count));
+                live.onStatus((index,status)->{
+                    if(activeWindows!=this) return;
+                    TextView cover=covers[first+index];
+                    cover.setText(status.message);
+                    cover.setVisibility(status==PreviewStatus.LIVE?View.GONE:View.VISIBLE);
+                });
                 refreshPreviewState();
                 for(int i=first;i<count;i++) render(i);
                 live.start();
@@ -2450,6 +2461,9 @@ public final class SettingsActivity extends Activity {
                     render();
                 }
             },video);
+            live.onStatus((index,status)->{
+                if(dialog.isShowing() && !captured && !copying) render();
+            });
             resizeVideo();
             video.setVisibility(View.VISIBLE);
             render();
@@ -2797,6 +2811,15 @@ public final class SettingsActivity extends Activity {
             render();
         }
 
+        private boolean showPreviewLayers(PreviewStatus status) {
+            boolean fresh=status==PreviewStatus.LIVE;
+            if(!status.message.isEmpty()) waiting.setText(status.message);
+            waiting.setVisibility(!fresh && !captured ? View.VISIBLE : View.GONE);
+            image.setVisibility(fresh ? View.INVISIBLE : View.VISIBLE);
+            liveButton.setVisibility(live==null ? View.VISIBLE : View.GONE);
+            return fresh;
+        }
+
         void render() {
             boolean left = index == 0;
             ViewProfile p = draft[index];
@@ -2810,15 +2833,14 @@ public final class SettingsActivity extends Activity {
             boolean locked=night && prefs.getBoolean(BrightnessAlgorithm.NIGHT_LOCK,true);
             int dayLevel = daylightLevel();
             boolean running=live!=null;
-            waiting.setVisibility(!running && !captured ? View.VISIBLE : View.GONE);
-            liveButton.setVisibility(running ? View.GONE : View.VISIBLE);
+            PreviewStatus status=(running?live.status(0):PreviewStatus.PAUSED).editor(copying,captured);
+            boolean fresh=showPreviewLayers(status);
             recallButton.setVisibility(custom[index].family()==p.family() && !p.sameView(custom[index]) && ViewGesture.distinctCustom(custom[index],left)
                     && (modifiedCustom[index] || ProfileStore.hasCustom(prefs,left))
                     ? View.VISIBLE : View.GONE);
             captureButton.setVisibility(running ? View.VISIBLE : View.GONE);
-            captureButton.setEnabled(!copying);
+            captureButton.setEnabled(fresh || captured);
             captureButton.setText(!running ? "静帧采集" : captured ? "继续实时" : copying ? "冻结中" : "冻结画面");
-            image.setVisibility(running && !captured && !copying ? View.INVISIBLE : View.VISIBLE);
             lightButton.setVisibility(captured ? View.VISIBLE : View.GONE);
             if (captured) lightButton.setText(brighten ? "查看原亮度" : "预览增强");
             int width=previewWidth(p);
@@ -2833,7 +2855,8 @@ public final class SettingsActivity extends Activity {
                     (running?"已冻结 · ":"停车静帧 · ")+(!brighten ? "原亮度" : (night ? "夜间提亮估算" : "白天提亮估算 · "+LEVELS[dayLevel]));
             if(smart>0 && (brighten || (!captured && running && prefs.getInt(K_BRIGHT,1)>0)))
                 light=(brighten?"静帧估算":"实时")+" · 智能增强 · "+AdaptiveTone.label(smart);
-            info.setText((debug?light:running?"●  实时预览":"预览暂停") +
+            info.setTextColor(fresh?green():status==PreviewStatus.STALLED?0xffe18b40:cSub);
+            info.setText((debug && (fresh || captured)?light:status.title) +
                     (level==0 && strength>0 ? "  ·  仅预览校正" : ""));
             int id = ++revision;
             resizeVideo();
@@ -3192,9 +3215,25 @@ public final class SettingsActivity extends Activity {
         guard.setOnCheckedChangeListener((b,v) -> prefs.edit().putBoolean(OverlayGuard.STRICT,v).apply());
         Switch freeze = makeSwitch();
         freeze.setChecked(prefs.getBoolean(OverlayGuard.FREEZE,true));
-        freeze.setOnCheckedChangeListener((b,v) -> prefs.edit().putBoolean(OverlayGuard.FREEZE,v).apply());
+        freeze.setOnCheckedChangeListener((button,enabled) -> {
+            if(enabled) {
+                prefs.edit().putBoolean(OverlayGuard.FREEZE,true).apply();
+                return;
+            }
+            // Keep protection active until the user explicitly accepts the risk.
+            if(!prefs.getBoolean(OverlayGuard.FREEZE,true)) return;
+            button.setChecked(true);
+            new AlertDialog.Builder(this)
+                    .setTitle("关闭影像卡顿保护？")
+                    .setMessage("关闭后，影像中断时浮窗可能停留在最后一帧，容易被误认为实时画面。")
+                    .setNegativeButton("保持开启",null)
+                    .setPositiveButton("确认关闭",(dialog,which)->{
+                        prefs.edit().putBoolean(OverlayGuard.FREEZE,false).apply();
+                        button.setChecked(false);
+                    }).show();
+        });
         addTileRow(content,makeSwitchTile("信号超时保护","挡位或前台信号超时暂停浮窗",guard),
-                makeSwitchTile("冻结遮挡","画面停更后遮住旧帧，更新后恢复",freeze));
+                makeSwitchTile("影像卡顿保护","浮窗停更时遮住旧画面，恢复后自动显示",freeze));
         addSection(content, "诊断与调试");
         LinearLayout diagContent = vertical();
         diagContent.setVisibility(diagnosticsExpanded ? View.VISIBLE : View.GONE);

@@ -16,6 +16,7 @@ import java.util.ArrayList;
  * All view mutations run on main. Relay threads only read published targets. */
 public final class LivePreview {
     interface Listener { void ended(String reason); }
+    interface StatusListener { void changed(int index,PreviewStatus status); }
     interface Frozen { void ready(Bitmap raw); }
     private static final Handler UI=new Handler(Looper.getMainLooper());
     private static volatile Object bound;
@@ -26,6 +27,7 @@ public final class LivePreview {
     private final PreviewRecovery recovery=new PreviewRecovery();
     private final Object service;
     private final Listener listener;
+    private StatusListener statusListener;
     private final Feed[] feeds;
     private final long start=OverlayGuard.now();
     private volatile boolean opening, attached;
@@ -191,18 +193,37 @@ public final class LivePreview {
         }
     }
 
-    private final class Feed implements TextureView.SurfaceTextureListener {
+    void onStatus(StatusListener listener) { statusListener=listener; }
+    PreviewStatus status(int index) { return feeds[index].announced; }
+
+    private final class Feed implements TextureView.SurfaceTextureListener,Runnable {
         final TextureView view;
         final BrightnessController light=new BrightnessController(UI,"P7Edit");
         final String key;
         volatile DewarpGles.Lens lens;
         Object target;
         SurfaceTexture texture;
-        long last;
+        final int index;
+        long last,displayedAt,stamp;
+        PreviewStatus announced=PreviewStatus.CONNECTING;
         ViewProfile profile;
         boolean left,mirror;
         int strength;
-        Feed(TextureView view,int index) { this.view=view; key="CE_EDIT_"+index+"_"+generation; }
+        Feed(TextureView view,int index) {
+            this.view=view; this.index=index; key="CE_EDIT_"+index+"_"+generation;
+        }
+        void announce(PreviewStatus next) {
+            if(next==announced) return;
+            announced=next;
+            if(statusListener!=null) statusListener.changed(index,next);
+        }
+        // A single pending check per feed, even when other slots continue rendering.
+        @Override public void run() {
+            if(current!=LivePreview.this || !attached || raw || displayedAt==0) return;
+            long now=OverlayGuard.now();
+            if(PreviewStatus.frame(now,displayedAt)==PreviewStatus.STALLED) announce(PreviewStatus.STALLED);
+            else UI.postDelayed(this,displayedAt+PreviewStatus.STALE_MS-now);
+        }
         void frame() {
             if(profile==null || view.getWidth()<1 || view.getHeight()<1) return;
             SideView crop=new SideView(profile.forDisplay(strength),left,view.getWidth(),view.getHeight());
@@ -224,8 +245,23 @@ public final class LivePreview {
             return true;
         }
         @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+            if(current!=LivePreview.this || !attached || texture==null || this.texture!=texture) return;
+            // A repeated redraw of the previous camera frame is not recovery.
+            long timestamp;
+            try { timestamp=texture.getTimestamp(); }
+            catch(RuntimeException released) { return; }
+            if(timestamp==0 || timestamp==stamp) return;
+            stamp=timestamp;
             last=OverlayGuard.now();
-            if(raw && skip>0 && --skip==0) copy(texture);
+            if(raw) {
+                if(skip>0 && --skip==0) copy(texture);
+                return;
+            }
+            displayedAt=last;
+            if(announced!=PreviewStatus.LIVE) {
+                UI.postDelayed(this,PreviewStatus.STALE_MS);
+                announce(PreviewStatus.LIVE);
+            }
         }
     }
 
@@ -291,8 +327,15 @@ public final class LivePreview {
     // Only for an explicit freeze. Wait for fresh uncorrected frames so
     // slider changes on the still do not apply the lens mapping twice.
     void freeze(Frozen callback) {
-        if(current!=this || feeds.length!=1 || raw || feeds[0].last==0) { callback.ready(null); return; }
+        if(current!=this || feeds.length!=1 || raw
+                || PreviewStatus.frame(OverlayGuard.now(),feeds[0].displayedAt)!=PreviewStatus.LIVE) {
+            callback.ready(null); return;
+        }
         frozen=callback; skip=3; raw=true;
+        // Raw four-camera frames must never unblock the display on resume.
+        UI.removeCallbacks(feeds[0]);
+        feeds[0].displayedAt=0;
+        feeds[0].announced=PreviewStatus.CONNECTING;
         UI.postDelayed(copyTimeout,2500);
     }
     private void copy(SurfaceTexture texture) {
@@ -326,6 +369,7 @@ public final class LivePreview {
         UI.removeCallbacks(lost);
         UI.removeCallbacks(copyTimeout);
         for(Feed f:feeds) {
+            UI.removeCallbacks(f);
             f.view.setSurfaceTextureListener(null);
             f.light.destroy();
             if(f.texture!=null) try {

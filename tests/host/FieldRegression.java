@@ -87,8 +87,66 @@ public class FieldRegression {
                  &&!OverlayGuard.signalPattern().matcher(line.replace(" = 0"," =\n0")).find());
         }
         LivePreview.bind(s);
+        for(int gearValue:new int[]{1,2,4,3}) {
+            p=OverlayGuard.signals=new DisplayPolicy(100);
+            p.gear=gearValue; p.gearAt=p.focusAt=9999;
+            check("preview admission "+("?DNRP".charAt(gearValue)),(LivePreview.unavailable()==null)==(gearValue!=3));
+        }
+        p.gear=4;
+        previewFrames();
         try {new LivePreview(reason->{throw new AssertionError(reason);}).start();throw new AssertionError("no watchdog");}
         catch(Handler.BeforeCamera expected) {check("healthy preview must not have unconditional expiry ("+Handler.longest+"ms)", Handler.longest==3000);}
         if(failures!=0) throw new AssertionError(failures+" regressions");
+    }
+    static Field field(Class<?> type,String name)throws Exception {
+        Field f=type.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+    // Feed the real TextureView callbacks without opening Camera2 or an Android window.
+    static void previewFrames()throws Exception {
+        LivePreview preview=new LivePreview(reason->{},new android.view.TextureView[2]);
+        Field current=field(LivePreview.class,"current");
+        Object[] feeds=(Object[])field(LivePreview.class,"feeds").get(preview);
+        android.graphics.SurfaceTexture surface=new android.graphics.SurfaceTexture(1);
+        android.view.TextureView.SurfaceTextureListener left=(android.view.TextureView.SurfaceTextureListener)feeds[0];
+        android.view.TextureView.SurfaceTextureListener right=(android.view.TextureView.SurfaceTextureListener)feeds[1];
+        current.set(null,preview);
+        field(LivePreview.class,"attached").setBoolean(preview,true);
+        field(feeds[0].getClass(),"texture").set(feeds[0],surface);
+        field(feeds[1].getClass(),"texture").set(feeds[1],surface);
+        java.util.List<String> events=new java.util.ArrayList<>();
+        preview.onStatus((index,status)->events.add(index+" "+status));
+        try {
+            check("first frame pending",preview.status(0)==PreviewStatus.CONNECTING);
+            left.onSurfaceTextureUpdated(new android.graphics.SurfaceTexture(2));
+            check("wrong texture ignored",events.isEmpty());
+            left.onSurfaceTextureUpdated(surface);
+            check("timestamp zero is not a frame",events.isEmpty());
+            surface.stamp=1234;
+            left.onSurfaceTextureUpdated(surface);
+            left.onSurfaceTextureUpdated(surface);
+            check("only fresh left uncovered",preview.status(0)==PreviewStatus.LIVE &&
+                    preview.status(1)==PreviewStatus.CONNECTING && events.size()==1);
+            android.os.SystemClock.now+=750;
+            right.onSurfaceTextureUpdated(surface);
+            left.onSurfaceTextureUpdated(surface);
+            ((Runnable)feeds[0]).run();
+            check("duplicate timestamp cannot keep left live while right updates",preview.status(0)==PreviewStatus.STALLED &&
+                    preview.status(1)==PreviewStatus.LIVE);
+            surface.stamp++;
+            left.onSurfaceTextureUpdated(surface);
+            check("recovered left",preview.status(0)==PreviewStatus.LIVE && events.size()==4);
+            android.os.SystemClock.now+=800;
+            ((Runnable)feeds[0]).run();
+            current.set(null,null);
+            surface.stamp++;
+            left.onSurfaceTextureUpdated(surface);
+            ((Runnable)feeds[1]).run();
+            check("late frame and timer ignored",preview.status(0)==PreviewStatus.STALLED && events.size()==5);
+        } finally {
+            android.os.SystemClock.now=10000;
+            current.set(null,null);
+        }
     }
 }

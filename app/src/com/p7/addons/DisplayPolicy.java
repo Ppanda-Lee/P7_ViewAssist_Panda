@@ -32,9 +32,9 @@ final class DisplayPolicy {
     // current event can release a reverse hold. Handle both dump encodings.
     // Whitespace inside a field must not consume a new dump record.
     static final String EVENT="lastEvent:[ \\t]*Property[ \\t]*=[ \\t]*";
-    private static final String FIELD="\\b(?![^\\r\\n]*\\b(?:UNAVAILABLE|ERROR)\\b)[^\\r\\n]*?"
+    static final String FIELD="\\b(?![^\\r\\n]*\\b(?:UNAVAILABLE|ERROR)\\b)[^\\r\\n]*?"
             + "(?:\\bvalue[ \\t]*=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)";
-    private static final String END="(?=[\\s,}\\]]|$)";
+    static final String END="(?=[\\s,}\\]]|$)";
     static final Pattern CURRENT_GEAR = Pattern.compile(EVENT+"VCU_CURRENT_GEARLEV"+FIELD+"([1-4])"+END);
     // The stock overlay keys BSD/DOW suppression off snapshot.gearLevel. It
     // must still receive 0 when the vehicle reports no gear, otherwise the old

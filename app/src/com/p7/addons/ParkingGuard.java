@@ -10,8 +10,8 @@ final class ParkingGuard {
             DisplayPolicy.EVENT+"IMU_SCULOCAT_CARSPEED\\b[^\\r\\n]*");
     private static final Pattern VECTOR = Pattern.compile("floatValues:\\s*\\[([^\\]]*)\\]");
     private static final Pattern STAMP = Pattern.compile("(?i)\\btimestamp\\s*[:=]\\s*(\\d+)");
-    private static final Pattern MODE = Pattern.compile(DisplayPolicy.EVENT+"AVM_DISPLAY_MODE\\b[^\\r\\n]*?"
-            + "(?:\\bvalue=[ \\t]*|\\bint32Values:[ \\t]*\\[[ \\t]*)(\\d{1,5})(?=[\\s,}\\]]|$)");
+    private static final Pattern MODE = Pattern.compile(DisplayPolicy.EVENT+"AVM_DISPLAY_MODE"
+            + DisplayPolicy.FIELD+"(\\d{1,5})"+DisplayPolicy.END);
     private static final Pattern HEADER = Pattern.compile("Window #\\d+ Window\\{");
     private static final Pattern CAMERA = Pattern.compile("\\bcom\\.xiaopeng\\.xmart\\.camera(?=[/\\s}]|$)");
     private static final Pattern NARROW = Pattern.compile("\\scom\\.xiaopeng\\.xmart\\.camera\\}");

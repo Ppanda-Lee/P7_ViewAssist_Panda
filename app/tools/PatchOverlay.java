@@ -6,6 +6,7 @@ public final class PatchOverlay {
     private static final String BASE="Lcom/xiaopeng/qa/camera/";
     private static final String S=BASE+"CameraOverlayService;";
     private static final String G="Lcom/p7/addons/OverlayGuard;->";
+    private static final String EVENT_QUERY="lastEvent:[[:space:]]*Property[[:space:]]*=[[:space:]]*";
     private final Path dir;
     private Path file;
     private String text;
@@ -30,6 +31,16 @@ public final class PatchOverlay {
         once(text.substring(m,at),text.substring(m,at)+"\n\n    "+lines);
     }
     static String call(String args,String method) { return "invoke-static {"+args+"}, "+G+method; }
+
+    // SignalGate.matchedValue reads group 1 for value, group 2 for int32Values.
+    // Keep those groups and bound all whitespace and status checks to one record.
+    void gateDecoder(String property) {
+        String original="lastEvent:\\s*Property="+property+".*?(?:value=(\\S+)|int32Values:\\s*\\[\\s*([^\\],\\s]+))";
+        String field="lastEvent:[ \\t]*Property[ \\t]*=[ \\t]*"+property+
+                "\\b(?![^\\r\\n]*\\b(?:UNAVAILABLE|ERROR)\\b)[^\\r\\n]*?"+
+                "(?:\\bvalue[ \\t]*=[ \\t]*([^\\s,}\\]]+)|\\bint32Values:[ \\t]*\\[[ \\t]*([^\\],\\s]+))";
+        once(original.replace("\\","\\\\"),field.replace("\\","\\\\"));
+    }
 
     void replaceBody(String signature, String body) {
         int start = text.indexOf(signature+"\n");
@@ -252,7 +263,9 @@ public final class PatchOverlay {
         if (text.split(java.util.regex.Pattern.quote(gearTail),-1).length!=3 ||
                 text.split(java.util.regex.Pattern.quote(windows),-1).length!=4)
             throw new IllegalStateException("Unexpected SignalGate query count");
-        text=text.replace("lastEvent: ?Property=","lastEvent:[[:space:]]*Property=")
+        for(String property:new String[]{"SCU_BSD_LEFT_WARNING","SCU_BSD_RIGHT_WARNING",
+                "SCU_DOW_LWARNING","SCU_DOW_RWARNING","AVM_DISPLAY_MODE"}) gateDecoder(property);
+        text=text.replace("lastEvent: ?Property=",EVENT_QUERY)
                  .replace(gearTail,"AVM_DISPLAY_MODE|VCU_CURRENT_GEARLEV|IMU_SCULOCAT_CARSPEED|SRS_PSNGR_OCCUPANCY_ST)")
                  .replace(windows,"Window #[0-9]+ Window\\\\{|isOnScreen=");
         // Keep snapshot, synchronous refresh and overlay policy on the same
@@ -328,7 +341,7 @@ public final class PatchOverlay {
         before("sput-object v0, "+BASE+"SignalMonitor;->PATTERN:Ljava/util/regex/Pattern;",
                 call("","signalPattern()Ljava/util/regex/Pattern;")+"\n    move-result-object v0");
         text=text.replace("lastEvent: Property=BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV",
-                "lastEvent:[[:space:]]*Property[[:space:]]*=[[:space:]]*(BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV)");
+                EVENT_QUERY+"(BCM_(L|R)TURNLAMP_ST|VCU_CURRENT_GEARLEV)");
         String poll="invoke-virtual {v0, v9}, "+BASE+"AdbClient;->exec(Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object v0";
         once(poll,call("","pollStart()V")+"\n    "+poll+"\n    "+call("v0","pollDone(Ljava/lang/String;)V"));
         before("iget-wide v8, v1, "+BASE+"SignalMonitor;->periodMs:J",call("","pollFinish()V"));
