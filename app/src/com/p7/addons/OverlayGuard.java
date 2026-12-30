@@ -101,9 +101,11 @@ public final class OverlayGuard {
         hiddenSide=hiddenType=null;
         return true;
     }
-    public static void dismissPassenger() {
-        exitPersistent();
+    // Return the mode before the close, so the service only suppresses ordinary turns.
+    public static boolean dismissPassenger() {
+        boolean wasPersistent=exitPersistent();
         cancelPassengerPopup();
+        return wasPersistent;
     }
     static void cancelPassengerPopup() {
         DisplayPolicy p=signals;
@@ -256,7 +258,11 @@ public final class OverlayGuard {
         close.setContentDescription("关闭副窗");
         close.setOnClickListener(v->{
             try {
-                if(exitPersistent()) return;
+                if(persistent) {
+                    // Both X buttons must retire the pair before the next lamp callback.
+                    invoke(service,"closeOverlayFromButton");
+                    return;
+                }
                 hiddenSide=(String)field(service,"slotSSide").get(service);
                 hiddenType=(String)field(service,"slotSType").get(service);
                 invoke(service,"evaluateSlots","secondary_close");

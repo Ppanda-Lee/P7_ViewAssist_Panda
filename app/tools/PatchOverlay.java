@@ -166,7 +166,19 @@ public final class PatchOverlay {
              "invoke-direct {p0}, "+S+"->resetAvmSendMemo()V");
         before("const-string p1, \"TURN\"\n\n    return-object p1",
                 call("p1","allowTurn(Ljava/lang/String;)Z")+"\n    move-result v0\n    if-eqz v0, :cond_9");
-        enter(".method private closeOverlayFromButton()V",call("","dismissPassenger()V"));
+        // A persistent pair is requested via two synthetic WARN events. Retire both
+        // synchronously, before the next turn can race the next warning poll.
+        // Reuse the normal slot/camera teardown with a null suppressed direction.
+        enter(".method private closeOverlayFromButton()V",
+                call("","dismissPassenger()Z")+"\n    move-result v0\n    if-eqz v0, :p7_regular_close\n    "+
+                "const/4 v0, 0x0\n    const/4 v2, 0x0\n    "+
+                "iput-boolean v0, p0, "+S+"->evtWarnLeft:Z\n    "+
+                "iput-boolean v0, p0, "+S+"->evtWarnRight:Z\n    "+
+                "goto/16 :p7_close_direction\n    :p7_regular_close");
+        before("iput-object v2, p0, "+S+"->closeSuppressedDir:Ljava/lang/String;",":p7_close_direction");
+        // Skip the stock 'same side suppressed' log when exiting persistent mode.
+        after("invoke-direct {p0}, "+S+"->updateCameraForSlots()V\n\n    .line 2932",
+                "if-nez v2, :p7_log_direction\n    return-void\n    :p7_log_direction");
         // The original close path hides both slots but leaves their TURN
         // requests set. Its closeSuppressedDir only filters new callbacks.
         after("iput-object v2, p0, "+S+"->closeSuppressedDir:Ljava/lang/String;",

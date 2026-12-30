@@ -27,13 +27,17 @@ final class ProfileStore {
                 && !prefs.contains(BranchFisheyeHook.KEY_MIRROR)
                 && !prefs.contains(BranchFisheyeHook.KEY_DEWARP)
                 && !prefs.contains("lens_l_preset") && !prefs.contains("lens_r_preset")) {
-            edit.putBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,true)
-                .putBoolean(BranchFisheyeHook.KEY_MIRROR,true)
-                .putInt(BranchFisheyeHook.KEY_DEWARP,1)
-                .putInt("lens_l_preset",ViewProfile.ROAD).putInt("lens_r_preset",ViewProfile.ROAD)
-                .putInt(REVISION,1);
+            freshView(edit);
         }
         edit.apply();
+    }
+
+    static void freshView(SharedPreferences.Editor edit) {
+        edit.putBoolean(BranchFisheyeHook.KEY_FISHEYE_SIDE,true)
+            .putBoolean(BranchFisheyeHook.KEY_MIRROR,true)
+            .putInt(BranchFisheyeHook.KEY_DEWARP,1)
+            .putInt("lens_l_preset",ViewProfile.ROAD).putInt("lens_r_preset",ViewProfile.ROAD)
+            .putInt(REVISION,1);
     }
     // Legacy builds had one shared flag. Preserve its old fallback on upgrades. Fresh installs explicitly enable it.
     static boolean mirror(SharedPreferences p,boolean left) {

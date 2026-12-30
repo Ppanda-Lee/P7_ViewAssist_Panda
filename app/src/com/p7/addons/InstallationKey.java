@@ -23,6 +23,19 @@ public final class InstallationKey {
     private static final String STORE = "AndroidKeyStore";
     private InstallationKey() {}
 
+    static synchronized void reset(Context context) {
+        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "connection.v1"));
+        file.delete();
+        try {
+            KeyStore store = KeyStore.getInstance(STORE);
+            store.load(null);
+            store.deleteEntry(ALIAS);
+        } catch (Exception unavailable) {
+            // The installation identity was removed; an unused wrapping key cannot restore it.
+            android.util.Log.w("P7Addons", "Could not remove unused installation wrapping key");
+        }
+    }
+
     // Called on the settings worker before the service starts. Never fall
     // back to an embedded identity or silently replace unreadable key data.
     static synchronized byte[] load(Context context) throws Exception {

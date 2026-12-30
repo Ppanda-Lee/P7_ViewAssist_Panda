@@ -61,7 +61,8 @@ class RoadLensChecks {
     static void continuity(boolean left, ViewProfile p) {
         RoadLens lens=RoadLens.forView(p,left);
         float[] reference=left
-            ? p.rotation==168 ? new float[]{1.2227048f,-.50321215f,1.1339387f,.7797617f,1.5132394f,.646813f,-.67307824f,.030287176f,.738951f}
+            ? p.rotation==160 ? new float[]{1.2282659f,-.47989208f,1.1380303f,.76434654f,1.5272155f,.63219935f,-.6730734f,.03028277f,.7389556f}
+            : p.rotation==168 ? new float[]{1.2227048f,-.50321215f,1.1339387f,.7797617f,1.5132394f,.646813f,-.67307824f,.030287176f,.738951f}
             : new float[]{1.198088f,-.5954663f,1.1153705f,.8398724f,1.454413f,.7039786f,-.67309725f,.030305728f,.73893297f}
             : new float[]{.90197974f,.5856458f,-1.1357237f,-.40465936f,1.4495242f,.42608356f,.7749264f,.030764377f,.6313023f};
         for(int i=0;i<9;i++) check(Math.abs(lens.rays[i]-reference[i])<1e-6,"default ray changed");
@@ -107,8 +108,9 @@ class RoadLensChecks {
         for(int i=360*1280;i<colors.length;i++) colors[i]=i%1280<640?0xff205588:0xffdd7722;
         for(boolean left:new boolean[]{true,false}) {
             ViewProfile p=ViewProfile.preset(6,left);
-            check(p.rotation==(left?168:-220),"pre-mirror default angle");
-            if(left) continuity(true,p.edited(p.x,p.y,200,p.span,p.correction)); // saved 20-degree crop
+            check(p.rotation==(left?160:-220),"pre-mirror default angle");
+            if(left) for(int angle:new int[]{168,200})
+                continuity(true,p.edited(p.x,p.y,angle,p.span,p.correction));
             continuity(left,p);
             check(p.span==(left?420:305),"left-only default span");
             check(p.x==(left?-144:173),"left-only horizontal framing");

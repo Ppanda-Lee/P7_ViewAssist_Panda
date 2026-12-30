@@ -74,7 +74,7 @@ final class ViewProfile {
             // Ce2.1.8: the left rear-view mirror uses the wider lens region and
             // a left-only vertical-line correction in RoadLens.  Keep the
             // accepted right-hand view exactly as it was.
-            case ROAD: return new ViewProfile(ROAD,left?-144:173,6,left?168:-220,left?420:305,100);
+            case ROAD: return new ViewProfile(ROAD,left?-144:173,6,left?160:-220,left?420:305,100);
             // Trial framing for both near traffic and the adjacent lane.
             default: return new ViewProfile(1, sign*86, -14, (left ? 90 : -100)+trim, 388, -1);
         }

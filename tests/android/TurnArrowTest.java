@@ -98,6 +98,8 @@ public class TurnArrowTest {
         boolean rawBsdLeft,rawBsdRight,factoryCameraActive,narrowActive;
         long rExitSuppressUntilMs;
         Service(){super(RuntimeEnvironment.getApplication());}
+        boolean closedPair;
+        private void closeOverlayFromButton(){closedPair=OverlayGuard.dismissPassenger();}
     }
     @Test public void continuousViewsUseRealWarningOnlyAndYield() throws Exception {
         Service app=new Service();
@@ -137,7 +139,26 @@ public class TurnArrowTest {
             assertEquals(0,OverlayGuard.mergePassenger(app,false,false));
             app.narrowActive=false;
             assertEquals(3,OverlayGuard.mergePassenger(app,false,false));
-            OverlayGuard.dismissPassenger();
+            assertTrue(OverlayGuard.dismissPassenger());
+            d.lamp(true,true,OverlayGuard.now());
+            assertTrue(OverlayGuard.allowTurn("LEFT"));
+            d.lamp(true,false,OverlayGuard.now());
+            assertFalse(OverlayGuard.dismissPassenger()); // next ordinary X takes stock path
+            assertFalse(prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,true));
+            assertEquals(0,OverlayGuard.mergePassenger(app,false,false));
+
+            prefs.edit().putBoolean(DisplayPolicy.BlindWindows.KEEP,true).apply();
+            assertEquals(3,OverlayGuard.mergePassenger(app,false,false));
+            FrameLayout other=new FrameLayout(app);
+            TextView secondaryClose=new TextView(app);
+            secondaryClose.setId(0x7f030037);
+            other.addView(secondaryClose);
+            OverlayGuard.secondaryAdded(app,other);
+            assertTrue(secondaryClose.performClick());
+            assertTrue(app.closedPair);
+            d.lamp(false,true,OverlayGuard.now());
+            assertTrue(OverlayGuard.allowTurn("RIGHT"));
+            assertFalse(OverlayGuard.persistentViews());
             assertFalse(prefs.getBoolean(DisplayPolicy.BlindWindows.KEEP,true));
             assertEquals(0,OverlayGuard.mergePassenger(app,false,false));
         } finally {OverlayGuard.end();}

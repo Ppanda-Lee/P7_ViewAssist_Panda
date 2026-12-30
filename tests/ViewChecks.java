@@ -86,7 +86,7 @@ public final class ViewChecks {
         int[] pixels=new int[1280*720];
         for(int i=0;i<pixels.length;i++) pixels[i]=i;
         for (boolean left : new boolean[]{false,true}) {
-            double[] baseline=left?new double[]{14.65,7.5,11,8.5,0,6.1,16.8}
+            double[] baseline=left?new double[]{14.65,7.5,11,8.5,0,6.1,16.0}
                     :new double[]{-16.15,-10,-12.5,-10,0,-4.8,-22};
             for (int i=0;i<baseline.length;i++) if (i!=ViewProfile.CUSTOM) {
                 ViewProfile calibrated=ViewProfile.preset(i,left);
