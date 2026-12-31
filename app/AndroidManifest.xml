@@ -27,7 +27,7 @@
             </intent-filter>
             <!-- P7 IVI task declarations for the settings entry only. -->
             <meta-data android:name="com.xiaopeng.metadata.activity.flags" android:value="0x6"/>
-            <meta-data android:name="com.xiaopeng.metadata.activity.system.ui.flags" android:value="0x800"/>
+            <!-- Use the launcher default for system bars in all three task areas. -->
             <meta-data android:name="com.xiaopeng.metadata.task.areas" android:value="secondary|primary|logical"/>
             <meta-data android:name="com.xiaopeng.metadata.task.screens" android:value="ivi"/>
         </activity>

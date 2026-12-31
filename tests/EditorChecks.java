@@ -202,7 +202,29 @@ public final class EditorChecks {
         FreePosition.reset(edit);edit.apply();
         check(p.getAll().size()==1 && p.getInt("pa_overlay_w",0)==720,"reset position including old fallback only");
     }
+    static void dockEdges() {
+        for(int mode=0;mode<5;mode++){
+            SharedPreferences p=preferences();
+            ProfileStore.initialize(p,true);
+            WindowDraft draft=new WindowDraft(p,2400,1200);
+            draft.mode=mode;
+            int slot=mode==3?1:0;
+            int width=draft.box(slot).w;
+            draft.dragTo(slot,-300,1500,width);
+            Box drag=draft.box(slot);
+            check(drag.x==120 && drag.y+drag.h==1080,"dock edge while moving "+mode);
+            draft.finishDrag(slot,false);
+            draft.save(p);
+            WindowDraft restored=new WindowDraft(p,2400,1200);
+            restored.mode=mode;
+            Box saved=restored.box(slot);
+            check(saved.x==120 && saved.y+saved.h==1080,"dock edge after restore "+mode);
+            check(!restored.conflict(),"no overlap "+mode);
+        }
+    }
+
     public static void main(String[] args) {
+        dockEdges();
         freePositions();
         for(boolean left:new boolean[]{true,false}) {
             SharedPreferences store=preferences();

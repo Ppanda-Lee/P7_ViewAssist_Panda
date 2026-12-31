@@ -294,6 +294,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showCarBars(getWindow());
         if(updateState==UPDATE_READY && (openedSettings || openedInstaller)) {
             boolean settings = openedSettings;
             openedSettings = openedInstaller = false;
@@ -357,12 +358,16 @@ public final class SettingsActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (!focus) cancelPendingAdb();
-        if (focus && root!=null) scheduleReflow();
+        if (focus && root!=null) {
+            showCarBars(getWindow());
+            scheduleReflow();
+        }
     }
 
     @Override public void onMultiWindowModeChanged(boolean multi,Configuration config) {
         super.onMultiWindowModeChanged(multi,config);
         if (root==null) return;
+        showCarBars(getWindow());
         recordPane(multi?"进入多窗口":"退出多窗口");
         scheduleReflow();
     }
@@ -495,6 +500,23 @@ public final class SettingsActivity extends Activity {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         decor.setSystemUiVisibility(flags);
+        showCarBars(window);
+    }
+
+    // A task can fill the available pane without requesting immersive mode.
+    // IVI can reuse the same window and its previous flags after a split change.
+    private static void showCarBars(Window window) {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        View decor=window.getDecorView();
+        final int hide=View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        int flags=decor.getSystemUiVisibility();
+        if((flags & hide)!=0) decor.setSystemUiVisibility(flags & ~hide);
+        if(Build.VERSION.SDK_INT>=30) {
+            android.view.WindowInsetsController bars=window.getInsetsController();
+            if(bars!=null) bars.show(android.view.WindowInsets.Type.systemBars());
+        }
     }
 
     private int currentWindowWidthPx() {
@@ -2373,7 +2395,7 @@ public final class SettingsActivity extends Activity {
 
     /** Drafts are isolated by side and view family until Save. */
     private final class ProfileEditor {
-        final Dialog dialog = new Dialog(SettingsActivity.this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        final Dialog dialog = new Dialog(SettingsActivity.this, android.R.style.Theme_Material_NoActionBar);
         final ViewProfile[] draft = {ProfileStore.load(prefs, true), ProfileStore.load(prefs, false)};
         final ViewProfile[] base = draft.clone();
         final WindowBounds bounds;
@@ -2741,6 +2763,7 @@ public final class SettingsActivity extends Activity {
                 if (captureDialog == dialog) closeCapture();
             });
             dialog.show();
+            showCarBars(dialog.getWindow());
             dialog.getWindow().setLayout(-1,-1);
             bind();
             if(captured) debugLink.performClick();
@@ -2981,7 +3004,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showFrame(Bitmap frame) {
-        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout page = previewPage(dialog,"停车静帧","左右镜头与四宫格");
         TextView header = text("", 16f, cText, true);
@@ -3026,6 +3049,7 @@ public final class SettingsActivity extends Activity {
             if (captureDialog == dialog) closeCapture();
         });
         dialog.show();
+        showCarBars(dialog.getWindow());
         dialog.getWindow().setLayout(-1, -1);
         capture.reviewUntilDismissed(dialog::dismiss);
     }

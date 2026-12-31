@@ -76,6 +76,8 @@ public class OverlayCornersTest {
         open.invoke(activity, null, true);
         Object editor = field(activity, "activeProfile");
         try {
+            Dialog modal=(Dialog)field(editor,"dialog");
+            assertEquals(0,modal.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
             ViewProfile[] draft = (ViewProfile[])field(editor, "draft");
             draft[0] = new ViewProfile(ViewProfile.CUSTOM, 10, 12, 70, 400, -1);
             FrameLayout viewport = (FrameLayout)field(editor, "viewport");

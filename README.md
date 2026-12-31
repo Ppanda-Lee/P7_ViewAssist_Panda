@@ -4,21 +4,23 @@
 
 小鹏 P7 车主维护的转向侧后影像工具。针对 **8295P 车机、Android 12** 开发，基于 [Hades-Heyds 的 P7_ViewAssist](https://github.com/Hades-Heyds/P7_ViewAssist) 修改。改版维护者为[熊猫](https://github.com/Ppanda-Lee)。
 
-**完全免费 · 禁止倒卖**　｜　[下载停车测试包](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+**完全免费 · 禁止倒卖**　｜　[下载 APK](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
-**[P2.3.4 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.4)**　打灯时若看到前后影像，请在停车后打开「画面 → 高级画面设置 → 镜头错位」，分别核对左、右画面。默认关闭，保留已有设置。自由布局的手动选区仍使用原坐标。
+**[P2.3.5](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.5)**　从分屏切回全屏时请求显示原车左侧和底部 Dock，保留影像贴边与已保存的窗口位置。请停车后核对本车固件上的显示效果。
 
-**[P2.3.3 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.3)**　自由布局可分别保存左右位置，改善前台信号超时和打灯影像闪动。本版保留已有设置和 ADB 连接身份。[更新说明](CHANGELOG.md)
+**[P2.3.4](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.4)**　打灯时若看到前后影像，请在停车后打开「画面 → 高级画面设置 → 镜头错位」，分别核对左、右画面。默认关闭，保留已有设置。自由布局的手动选区仍使用原坐标。
 
-**[P2.3.2 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.2)**　**仅此版本首次启动会再次重置数据，请提前记录设置并停车重新授权 ADB。** 增强车辆信号解析，预览增加首帧等待与停更遮挡，关闭浮窗卡顿保护需要确认。[更新及重置说明](CHANGELOG.md)
+**[P2.3.3](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.3)**　自由布局可分别保存左右位置，改善前台信号超时和打灯影像闪动。本版保留已有设置和 ADB 连接身份。[更新说明](CHANGELOG.md)
 
-**[P2.3.1 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.1)**　**首次启动将重置应用数据，请先记录自定义设置，停车后重新确认 ADB 授权。** 左侧后视镜默认角度调整为 16°，修复退出盲区常显后同侧打灯不弹窗的问题。[重置范围及更新说明](CHANGELOG.md)
+**[P2.3.2](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.2)**　**仅此版本首次启动会再次重置数据，请提前记录设置并停车重新授权 ADB。** 增强车辆信号解析，预览增加首帧等待与停更遮挡，关闭浮窗卡顿保护需要确认。[更新及重置说明](CHANGELOG.md)
 
-**[P2.3.0 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.0)**　新年熊猫图标，优化盲区窗口、灯光状态和中后视野，恢复单指全向拖动。尚未实车验证。[详细说明](CHANGELOG.md)
+**[P2.3.1](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.1)**　**首次启动将重置应用数据，请先记录自定义设置，停车后重新确认 ADB 授权。** 左侧后视镜默认角度调整为 16°，修复退出盲区常显后同侧打灯不弹窗的问题。[重置范围及更新说明](CHANGELOG.md)
 
-**[P2.2.3 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.3)**　精简窗口布局，放大示意图，将同步开关改名为「副窗同步主窗」。视野菜单以绿底白字标出当前选项。尚未实车验证。[操作说明和分屏效果图](docs/P2.2.3/README.md)
+**[P2.3.0](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.0)**　新年熊猫图标，优化盲区窗口、灯光状态和中后视野，恢复单指全向拖动。尚未实车验证。[详细说明](CHANGELOG.md)
 
-**[P2.2.2 停车测试版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.2)**　用一个「浮窗同步」开关管理两侧副窗取景。视野菜单与按钮同宽，选中项显示绿色文字。本版还调整了左侧后视镜投影和实时预览恢复逻辑，尚未实车验证。[操作说明和分屏效果图](docs/P2.2.2/README.md)
+**[P2.2.3](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.3)**　精简窗口布局，放大示意图，将同步开关改名为「副窗同步主窗」。视野菜单以绿底白字标出当前选项。尚未实车验证。[操作说明和分屏效果图](docs/P2.2.3/README.md)
+
+**[P2.2.2](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.2.2)**　用一个「浮窗同步」开关管理两侧副窗取景。视野菜单与按钮同宽，选中项显示绿色文字。本版还调整了左侧后视镜投影和实时预览恢复逻辑，尚未实车验证。[操作说明和分屏效果图](docs/P2.2.2/README.md)
 
 **P2.2.1 更新**　「系统 → 软件更新」改为页内状态式更新中心：更新说明、下载进度条/大小/速度、校验结果、安装/删除、失败重试都在页内完成；下载方式为「镜像下载 / GitHub 直连」双选项，默认镜像 `gh-proxy.org`、失败回退直连。版本 `P2.2.1`，`versionCode=20201`。[状态与布局模拟预览](docs/P2.2.1/README.md)
 

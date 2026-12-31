@@ -11,6 +11,29 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=31,manifest=Config.NONE)
 public class MainViewTest {
+    @Test @Config(qualifiers="zh-rCN-w2000dp-h1000dp-land-192dpi")
+    public void returningFromSplitClearsInheritedImmersiveMode() {
+        var ctrl=org.robolectric.Robolectric.buildActivity(SettingsActivity.class).setup();
+        try {
+            SettingsActivity a=ctrl.get();
+            android.view.Window w=a.getWindow();
+            android.view.View decor=w.getDecorView();
+            int hidden=android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+            int flag=android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN;
+            for(boolean focus:new boolean[]{false,true}) {
+                w.addFlags(flag);
+                decor.setSystemUiVisibility(decor.getSystemUiVisibility()|hidden);
+                if(focus) a.onWindowFocusChanged(true);
+                else a.onMultiWindowModeChanged(false,a.getResources().getConfiguration());
+                assertEquals(0,decor.getSystemUiVisibility() & hidden);
+                assertEquals(0,w.getAttributes().flags & flag);
+            }
+        } finally { ctrl.pause().stop().destroy(); }
+    }
     @Test public void sideRowSurvivesModeChangesAndRefreshesBothLenses() throws Exception {
         SharedPreferences p=RuntimeEnvironment.getApplication().getSharedPreferences("side-row-test",0);
         ProfileStore.initialize(p,true);

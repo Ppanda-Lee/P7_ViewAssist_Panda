@@ -8,7 +8,7 @@
 .\build.ps1 -TestOnly
 ```
 
-脚本在独立的 `out/build-*` 目录编译扩展并运行 `tests/*Checks.java`。这 16 组 JVM 测试不连接车辆。`tests/android` 中的 Robolectric 测试需另配 Android 测试环境。
+脚本在独立的 `out/build-*` 目录编译扩展并运行 `tests/*Checks.java`。这些 JVM 测试不连接车辆。`tests/android` 中的 Robolectric 测试需另配 Android 测试环境。
 
 ## 生成未签名 APK
 
@@ -22,6 +22,10 @@ $env:P7_VA_BUILD_TOOLS = "$env:ANDROID_HOME\build-tools\35.0.0"
 ```
 
 可以用 `-Platform` 指定 android.jar、`-Tools` 指定含 d8.bat、aapt2.exe 与 zipalign.exe 的目录、`-Smali` 指定依赖类路径。脚本最后打印未签名 APK 路径。请用自己的签名文件在本地签名，切勿提交私钥或密码。使用不同签名的 APK 无法直接覆盖维护者发布的版本。
+
+## 公开版本发布
+
+推送版本更新时，同步更新 GitHub 发行版、签名 APK 和同名的 SHA-256 校验文件。发行版标题和标签均使用 app/version.txt 中的版本号（如 P2.3.5），变动内容和验证范围写入发行说明。上传后核对标签指向、文件大小和校验值。尚未实车验证时沿用预发布标记。
 
 ## 代码和资源
 
