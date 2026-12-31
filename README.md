@@ -4,7 +4,7 @@
 
 小鹏 P7 车主维护的转向侧后影像工具。针对 **8295P 车机、Android 12** 开发，基于 [Hades-Heyds 的 P7_ViewAssist](https://github.com/Hades-Heyds/P7_ViewAssist) 修改。改版维护者为[熊猫](https://github.com/Ppanda-Lee)。
 
-**完全免费 · 禁止倒卖**　｜　[下载 APK](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
+**完全免费 · 禁止倒卖**　｜　**[直接下载 P2.3.5 APK](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/download/P2.3.5/P7_VA_P2.3.5.apk)**　｜　[全部发行版](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases)　｜　[更新说明](CHANGELOG.md)　｜　[反馈问题](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/issues/new/choose)
 
 **[P2.3.5](https://github.com/Ppanda-Lee/P7_ViewAssist_Panda/releases/tag/P2.3.5)**　从分屏切回全屏时请求显示原车左侧和底部 Dock，保留影像贴边与已保存的窗口位置。请停车后核对本车固件上的显示效果。
 
