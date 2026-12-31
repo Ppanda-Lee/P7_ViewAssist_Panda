@@ -40,7 +40,7 @@ public class Reset232Test {
         ViewProfile custom=left.edited(left.x,left.y,173,left.span,left.correction);
         ProfileStore.save(p,true,custom,custom);
         assertTrue(apk.createNewFile() && id.createNewFile());
-        for(int code:new int[]{20302,20303,20321,20400}) {
+        for(int code:new int[]{20302,20303,20304,20321,20400}) {
             PandaApplication.resetFor232(c,code);
             assertEquals(173,ProfileStore.load(p,true).rotation);
             assertTrue(apk.exists() && id.exists());

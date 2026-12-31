@@ -11,6 +11,9 @@ final class SideView {
     final int width, height;
     final double cx, cy, cos, sin, scale;
     final RoadLens road;
+    final SideRow row;
+    // Keep local sampling independent of the row origin, even for fractional offsets.
+    private final double offsetY;
     final boolean rearFit;
 
     SideView(boolean wide, boolean left, int width, int height) {
@@ -18,19 +21,24 @@ final class SideView {
     }
 
     SideView(ViewProfile profile, boolean left, int width, int height) {
+        this(profile,left,width,height,SideRow.LOWER);
+    }
+
+    SideView(ViewProfile profile,boolean left,int width,int height,SideRow row) {
+        this.row=row;
         rearFit=profile.rearFit;
         this.width = width;
         this.height = height;
         RoadLens lens = RoadLens.forView(profile,left);
         road = profile.correction==0 ? null : lens;
         if(lens!=null && road==null) {
-            cx=(left?320:960)+lens.rawX; cy=540+lens.rawY;
+            cx=(left?320:960)+lens.rawX; offsetY=lens.rawY; cy=row.center+offsetY;
             cos=lens.rc/lens.rawSpan; sin=lens.rs/lens.rawSpan;
             scale=width/(double)lens.rawSpan;
             return;
         }
         if (road != null) {
-            cx=left?320:960; cy=540; cos=1; sin=0;
+            cx=left?320:960; offsetY=0; cy=row.center; cos=1; sin=0;
             scale=width/(double)RoadLens.APERTURE;
             return;
         }
@@ -41,7 +49,8 @@ final class SideView {
         if (classic) {
             double offset = 112.25 * cos + 41.25 * Math.abs(sin);
             cx = left ? 320 - offset : 960 + offset;
-            cy = 540 + 112.25 * Math.abs(sin) - 41.25 * cos;
+            offsetY = 112.25 * Math.abs(sin) - 41.25 * cos;
+            cy = row.center + offsetY;
             scale = width / (715.0 / 2.04);
             return;
         }
@@ -50,7 +59,8 @@ final class SideView {
         double span=Math.min(profile.span,f.limit);
         double dx=f.maxX(span), dy=f.maxY(span);
         cx = (left ? 320 : 960) + Math.max(-dx, Math.min(dx, profile.x));
-        cy = 540 + Math.max(-dy, Math.min(dy, profile.y));
+        offsetY = Math.max(-dy, Math.min(dy, profile.y));
+        cy = row.center + offsetY;
         scale = width / span;
     }
 
@@ -92,13 +102,13 @@ final class SideView {
 
     // Inverse of the live matrix, plus Android 12's radial sampling model.
     int sample(int[] pixels, boolean left, boolean mirror, int strength, double x, double y) {
-        if (road!=null) return road.sample(pixels,left,mirror?.5-x:x-.5,(y-.5)*height/width,strength/240.);
+        if (road!=null) return road.sample(pixels,left,row,mirror?.5-x:x-.5,(y-.5)*height/width,strength/240.);
         double u = (mirror ? .5-x : x-.5)*width/scale, v = (y-.5)*height/scale;
         double lens = left ? 320 : 960;
-        double dx = cx + u*cos + v*sin - lens, dy = cy - u*sin + v*cos - 540;
+        double dx = cx + u*cos + v*sin - lens, dy = offsetY - u*sin + v*cos;
         double k = 1 - strength*.001*(dx*dx+dy*dy)/(360*360);
         double a=rearFit?strength*.001:0;
-        return RoadLens.sampleQuadrant(pixels,left,dx*(k+a*ViewProfile.REAR_X),dy*(k+a*ViewProfile.REAR_Y));
+        return RoadLens.sampleQuadrant(pixels,left,row,dx*(k+a*ViewProfile.REAR_X),dy*(k+a*ViewProfile.REAR_Y));
     }
 
     static int width(boolean wide, int screenW, int screenH, boolean dual) {

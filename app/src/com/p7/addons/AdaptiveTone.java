@@ -38,11 +38,14 @@ final class AdaptiveTone {
         return Math.min(255,Math.max(0,Math.round(base+(orig+(avg-orig)*mix)*sat)))<<shift;
     }
     static int[] preview(int[] raw,boolean left,int level) {
+        return preview(raw,left,level,SideRow.LOWER);
+    }
+    static int[] preview(int[] raw,boolean left,int level,SideRow sideRow) {
         if(raw==null || raw.length!=1280*720 || level<=0) return raw;
         int[] out=raw.clone();
         float gain=gain(level);
         float dayGain=dayGain(level);
-        int start=360*1280+(left?0:640);
+        int start=sideRow.offset(left);
         float[] means=new float[32*18], peaks=new float[32*18];
         for(int i=0;i<means.length;i++) {
             int base=start+(i%32)*20+(i/32)*20*1280;

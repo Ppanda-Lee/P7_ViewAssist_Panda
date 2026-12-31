@@ -190,12 +190,13 @@ public final class BranchFisheyeHook {
             boolean mirror = ProfileStore.mirror(prefs,"LEFT".equalsIgnoreCase(side));
             ViewProfile profile = ProfileStore.forSlot(prefs, "LEFT".equalsIgnoreCase(side),
                     state.turnWithWarning && "S".equals(slot));
-            Matrix transform = buildMatrix(width, height, mirror, side,
+            SideRow row=ProfileStore.sideRow(prefs);
+            Matrix transform = buildMatrix(width, height, mirror, side, row,
                     profile.forDisplay(profile.road && !LivePreview.relayAvailable(service)?0:profile.strength(level)));
             view.setTransform(transform);
             if (Build.VERSION.SDK_INT >= 33) {
                 if (profile.road || profile.rearFit) FisheyeDewarp.clear(view);
-                else FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level));
+                else FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level),row);
             }
         } catch (Throwable t) {
             logOnce(service, "fish-eye apply failed", t);
@@ -326,8 +327,9 @@ public final class BranchFisheyeHook {
                 state.turnWithWarning && "S".equals(slot));
         if (profile.road || profile.rearFit) { FisheyeDewarp.clear(view); return; }
         boolean mirror=ProfileStore.mirror(prefs,"LEFT".equalsIgnoreCase(side));
-        Matrix transform = buildMatrix(width, height, mirror, side, profile);
-        FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level));
+        SideRow row=ProfileStore.sideRow(prefs);
+        Matrix transform = buildMatrix(width, height, mirror, side, row, profile);
+        FisheyeDewarp.apply(view, transform, side, mirror, profile.strength(level),row);
     }
 
     /**
@@ -591,10 +593,10 @@ public final class BranchFisheyeHook {
         }
     }
 
-    private static Matrix buildMatrix(int width, int height, boolean mirror, String side,
+    private static Matrix buildMatrix(int width, int height, boolean mirror, String side, SideRow row,
                                       ViewProfile profile) {
         Matrix matrix = new Matrix();
-        matrix.setValues(new SideView(profile, "LEFT".equalsIgnoreCase(side), width, height).matrix(mirror));
+        matrix.setValues(new SideView(profile, "LEFT".equalsIgnoreCase(side), width, height,row).matrix(mirror));
         return matrix;
     }
 

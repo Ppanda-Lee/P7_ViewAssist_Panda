@@ -122,19 +122,25 @@ final class RoadLens {
         return d<1e-7 ? F : F*Math.atan2(d,z)/d;
     }
     int sample(int[] pixels,boolean left,double u,double v,double blend) {
+        return sample(pixels,left,SideRow.LOWER,u,v,blend);
+    }
+    int sample(int[] pixels,boolean left,SideRow row,double u,double v,double blend) {
         double t=left ? MirrorCurve.project(u,v) : v;
         double x=ray(0,u,t),y=ray(1,u,t),f=factor(x,y,ray(2,u,t));
         double a=blend*x*f+(1-blend)*(rawX+rc*u+rs*v);
         double b=blend*y*f+(1-blend)*(rawY-rs*u+rc*v);
-        return sampleQuadrant(pixels,left,a,b);
+        return sampleQuadrant(pixels,left,row,a,b);
     }
 
     static int sampleQuadrant(int[] pixels,boolean left,double a,double b) {
+        return sampleQuadrant(pixels,left,SideRow.LOWER,a,b);
+    }
+    static int sampleQuadrant(int[] pixels,boolean left,SideRow row,double a,double b) {
         // The relay uses GL_LINEAR. Interpolate the still frame at pixel
         // centres too, keeping all four taps within the same side camera.
         double px=319.5+Math.max(-317.5,Math.min(317.5,a));
         double py=179.5+Math.max(-177.5,Math.min(177.5,b));
-        int sx=(int)px,sy=(int)py, i=(360+sy)*1280+(left?0:640)+sx;
+        int sx=(int)px,sy=(int)py, i=row.offset(left)+sy*SideView.FRAME_W+sx;
         int k=(int)((px-sx)*256),l=(int)((py-sy)*256);
         return mix(mix(pixels[i],pixels[i+1],k),mix(pixels[i+1280],pixels[i+1281],k),l);
     }

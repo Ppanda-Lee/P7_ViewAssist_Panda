@@ -18,7 +18,6 @@ public final class DewarpGles {
     private static final String TAG = "P7Addons";
 
     // Coordinates are normalised by the 720px buffer height, top-down.
-    private static final float CENTER_Y = 540f / 720f;
     private static final float RADIUS = 360f / 720f;
     private static final float CENTER_X_LEFT = 320f / 720f;
     private static final float CENTER_X_RIGHT = 960f / 720f;
@@ -30,7 +29,9 @@ public final class DewarpGles {
         final int side, strength;
         final RoadLens road;
         final boolean rearFit;
-        Lens(boolean left, int strength, RoadLens road, boolean rearFit) {
+        final SideRow row;
+        Lens(boolean left, int strength, RoadLens road, boolean rearFit, SideRow row) {
+            this.row=row;
             this.rearFit=rearFit;
             this.side=left?1:2;
             this.strength=strength;
@@ -65,7 +66,7 @@ public final class DewarpGles {
 
     private static Lens lens(android.content.SharedPreferences prefs,boolean left,int level,boolean warning) {
         ViewProfile p=ProfileStore.forSlot(prefs,left,warning);
-        return new Lens(left,p.strength(level),RoadLens.forView(p,left),p.rearFit);
+        return new Lens(left,p.strength(level),RoadLens.forView(p,left),p.rearFit,ProfileStore.sideRow(prefs));
     }
 
     private DewarpGles() {
@@ -91,10 +92,12 @@ public final class DewarpGles {
         Lens p=primary,s=secondary;
         if(fisheye && level>0 && parseSide(sideP)==0 && p!=null && p.strength>0) {
             sideP=sideName(p.side);
+            if(p.row!=leftLens.row) primary=select(sideP,false);
             heldP++;
         } else primary=fisheye ? select(sideP,false) : null;
         if(fisheye && level>0 && parseSide(sideS)==0 && s!=null && s.strength>0) {
             sideS=sideName(s.side);
+            if(s.row!=leftLens.row) secondary=select(sideS,mixed);
             heldS++;
         } else secondary=fisheye ? select(sideS,mixed) : null;
         int state = encode(Build.VERSION.SDK_INT, fisheye, level, sideP, sideS);
@@ -147,8 +150,9 @@ public final class DewarpGles {
         int night=uniforms.night;
         if(night>=0) GLES20.glUniform1f(night,
                 eligible && level==0 && (state&4)!=0?1f:0f);
+        float centerY=(lens==null?SideRow.LOWER:lens.row).center/(float)SideView.FRAME_H;
         if (lens==null || lens.strength<=0) {
-            GLES20.glUniform4f(loc, CENTER_X_DEFAULT, CENTER_Y, RADIUS, 0f);
+            GLES20.glUniform4f(loc, CENTER_X_DEFAULT, centerY, RADIUS, 0f);
             return;
         }
         float centerX = lens.side == 1 ? CENTER_X_LEFT : CENTER_X_RIGHT;
@@ -158,13 +162,13 @@ public final class DewarpGles {
             GLES20.glUniform4f(uniforms.roadRaw,
                     r.rawX/720f,r.rawY/720f,r.rc/720f,r.rs/720f);
             GLES20.glUniformMatrix3fv(basis,1,false,lens.road.rays,0);
-            GLES20.glUniform4f(loc,centerX,CENTER_Y,RoadLens.APERTURE/720f,lens.strength/240f);
+            GLES20.glUniform4f(loc,centerX,centerY,RoadLens.APERTURE/720f,lens.strength/240f);
         } else {
             // Radial and road projections are mutually exclusive. Reset this
             // shared uniform for every radial draw, including legacy crops.
             GLES20.glUniform4f(uniforms.roadRaw,lens.rearFit?ViewProfile.REAR_X:0f,
                     lens.rearFit?ViewProfile.REAR_Y:0f,0f,0f);
-            GLES20.glUniform4f(loc,centerX,CENTER_Y,RADIUS,-lens.strength/1000f);
+            GLES20.glUniform4f(loc,centerX,centerY,RADIUS,-lens.strength/1000f);
         }
     }
 

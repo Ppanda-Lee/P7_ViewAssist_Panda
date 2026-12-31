@@ -29,7 +29,6 @@ public final class FisheyeDewarp {
     private static final String TAG = "P7Addons";
     private static final float BUFFER_W = 1280f;
     private static final float BUFFER_H = 720f;
-    private static final float LENS_CENTER_Y = 540f;
     private static final float LENS_RADIUS = 360f;
 
 
@@ -83,7 +82,7 @@ public final class FisheyeDewarp {
      * TextureView.setTransform().
      */
     public static void apply(TextureView view, Matrix viewTransform,
-                             String side, boolean mirror, int level) {
+                             String side, boolean mirror, int level,SideRow row) {
         if (Build.VERSION.SDK_INT < 33 || view == null || viewTransform == null) {
             return;
         }
@@ -126,7 +125,7 @@ public final class FisheyeDewarp {
                 shader.setFloatUniform("A1", a[3], a[4], a[5]);
                 shader.setFloatUniform("I0", i00, i01, i02);
                 shader.setFloatUniform("I1", i10, i11, i12);
-                shader.setFloatUniform("lensCenter", left ? 320f : 960f, LENS_CENTER_Y);
+                shader.setFloatUniform("lensCenter", left ? 320f : 960f, (float)row.center);
                 shader.setFloatUniform("radius", LENS_RADIUS);
                 shader.setFloatUniform("strength", -level / 1000f);
                 shader.setFloatUniform("viewSize", (float) width, (float) height);

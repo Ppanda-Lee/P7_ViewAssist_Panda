@@ -75,19 +75,23 @@ public class FieldRegression {
         f.setAccessible(true);
         return (DewarpGles.Lens)f.get(null);
     }
-    static void projectionTicks()throws Exception {
+    static void projectionTicks(boolean upper)throws Exception {
         check("guard rejects missing and invalid side",!BranchFisheyeHook.isSide(null)
                 && !BranchFisheyeHook.isSide("") && !BranchFisheyeHook.isSide("BOTH")
                 && BranchFisheyeHook.isSide("RIGHT") && BranchFisheyeHook.isSide("LEFT"));
         Class<?> sp=android.content.SharedPreferences.class;
         android.content.SharedPreferences prefs=(android.content.SharedPreferences)Proxy.newProxyInstance(
             sp.getClassLoader(),new Class<?>[]{sp},(o,m,a)->{
+                if("getBoolean".equals(m.getName()) && "avm_sides_upper".equals(a[0]))return upper;
                 if("contains".equals(m.getName()))return false;
                 if("getInt".equals(m.getName())&&a[0].toString().endsWith("preset"))return ViewProfile.ROAD;
                 return a[1];
             });
         DewarpGles.configure(true,3,"LEFT","RIGHT",prefs,false);
         DewarpGles.Lens left=lens("primary"),right=lens("secondary");
+        SideRow expected=upper?SideRow.UPPER:SideRow.LOWER;
+        check("two physical sides on requested row",left.row==expected && right.row==expected
+                && left.side==1 && right.side==2);
         check("two projected outputs",left.road!=null&&right.road!=null&&left.strength>0&&right.strength>0);
         DewarpGles.configure(true,3,null,"RIGHT",prefs,false);
         check("tick missing P must not expose wide raw frame",lens("primary")==left);
@@ -109,10 +113,17 @@ public class FieldRegression {
         DewarpGles.configure(true,3,"LEFT","RIGHT",prefs,false);
         DewarpGles.configure(false,0,null,null,prefs,false);
         check("explicit off clears projection",lens("primary")==null&&lens("secondary")==null);
+        DewarpGles.configure(true,3,"RIGHT","LEFT",prefs,true);
+        check("mixed slots on requested row",lens("primary").row==expected && lens("secondary").row==expected
+                && lens("primary").side==2 && lens("secondary").side==1);
     }
     public static void main(String[] args)throws Exception {
+        // One fresh process per camera arrangement. Run the same policy fixtures
+        // with both slots configured, including the turn + warning assignment.
+        projectionTicks(args.length>0 && "upper".equals(args[0]));
         timeouts();
-        projectionTicks();
+        PolicyChecks.main(new String[0]);
+        ParkingChecks.main(new String[0]);
         FieldRegression s=new FieldRegression();
         persistent(true);
         check("persistent L/R: right indicator must not exchange feeds",

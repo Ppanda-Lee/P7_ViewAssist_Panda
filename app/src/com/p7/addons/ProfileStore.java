@@ -4,6 +4,14 @@ import android.content.SharedPreferences;
 
 final class ProfileStore {
     static final String REVISION = "view_revision";
+    private static final String UPPER_SIDES="avm_sides_upper";
+    static SideRow sideRow(SharedPreferences prefs) {
+        return prefs.getBoolean(UPPER_SIDES,false)?SideRow.UPPER:SideRow.LOWER;
+    }
+    static void setSideRow(SharedPreferences prefs,boolean upper) {
+        prefs.edit().putBoolean(UPPER_SIDES,upper)
+            .putInt(REVISION,prefs.getInt(REVISION,0)+1).apply();
+    }
     static final String LAST_LEFT = "last_profile_left";
 
     // Missing settings on an upgrade still mean the old defaults.

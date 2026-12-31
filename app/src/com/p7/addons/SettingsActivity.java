@@ -1522,6 +1522,15 @@ public final class SettingsActivity extends Activity {
             }
         });
         pictureControls(content,advanced);
+        Switch upperSides=makeSwitch();
+        upperSides.setChecked(ProfileStore.sideRow(prefs)==SideRow.UPPER);
+        upperSides.setOnCheckedChangeListener((button,on)->{
+            ProfileStore.setSideRow(prefs,on);
+            refreshStates();
+            appendLog(on?"左右取景已切换至上排":"左右取景已切换至下排");
+        });
+        addFullWidthTile(advanced,makeSwitchTile("镜头错位",
+                "打灯显示前后影像打开开关",upperSides));
         boolean presetMode=prefs.getBoolean(K_FISHEYE,false);
         if(presetMode) {
             addFullWidthTile(advanced,
@@ -2321,7 +2330,7 @@ public final class SettingsActivity extends Activity {
                     return;
                 }
                 activeWindows=this;
-                live=new LivePreview(reason->{
+                live=new LivePreview(ProfileStore.sideRow(prefs),reason->{
                     live=null;remove();refreshPreviewState();
                     if(reason!=null) Toast.makeText(SettingsActivity.this,reason,Toast.LENGTH_SHORT).show();
                 },java.util.Arrays.copyOfRange(feeds,first,count));
@@ -2375,6 +2384,7 @@ public final class SettingsActivity extends Activity {
         // Worker-only cache for gesture updates on the same frozen frame.
         int[] lastRaw, lastEnhanced;
         int lastStrength;
+        SideRow lastRow;
         boolean lastSide;
         Button lightButton, liveButton, recallButton;
         final android.view.TextureView video = new android.view.TextureView(SettingsActivity.this);
@@ -2446,7 +2456,7 @@ public final class SettingsActivity extends Activity {
                 return;
             }
             long started=OverlayGuard.now();
-            live=new LivePreview(reason -> {
+            live=new LivePreview(ProfileStore.sideRow(prefs),reason -> {
                 live=null;
                 copying=false;
                 video.setVisibility(View.GONE);
@@ -2844,7 +2854,7 @@ public final class SettingsActivity extends Activity {
             if (captured) lightButton.setText(brighten ? "查看原亮度" : "预览增强");
             int width=previewWidth(p);
             int height = (int)Math.round(width / SideView.aspect(p.wide()));
-            SideView crop = new SideView(p.forDisplay(strength),left,width,height);
+            SideView crop = new SideView(p.forDisplay(strength),left,width,height,ProfileStore.sideRow(prefs));
             mark(sidePicker,index,false);
             mark(modePicker,ViewGesture.tab(p.family()),true);
             String[] data = {value(0)+" px", value(1)+" px", String.format(Locale.US,"%+.2f°",p.degrees(left)),
@@ -2870,8 +2880,9 @@ public final class SettingsActivity extends Activity {
                 int w=826, h=(int)Math.round((double)height*w/width);
                 int[] pixels=framePixels;
                 if(brighten && smart>0) {
-                    if(lastRaw!=framePixels || lastStrength!=smart || lastSide!=left) {
-                        lastEnhanced=AdaptiveTone.preview(framePixels,left,smart);
+                    if(lastRaw!=framePixels || lastStrength!=smart || lastSide!=left || lastRow!=crop.row) {
+                        lastEnhanced=AdaptiveTone.preview(framePixels,left,smart,crop.row);
+                        lastRow=crop.row;
                         lastRaw=framePixels;
                         lastStrength=smart;
                         lastSide=left;
@@ -3002,7 +3013,7 @@ public final class SettingsActivity extends Activity {
                     buttons[j].setBackground(rounded(i == j ? cAccent : cSurfaceAlt, 0, 14f));
                     buttons[j].setTextColor(i == j ? cOnAccent : cButtonText);
                 }
-                Bitmap shown = i == 0 ? frame : Bitmap.createBitmap(frame, i == 1 ? 0 : 640, 360, 640, 360);
+                Bitmap shown = i == 0 ? frame : Bitmap.createBitmap(frame, i == 1 ? 0 : 640, ProfileStore.sideRow(prefs).top, 640, 360);
                 image.setImageBitmap(shown);
                 header.setText("停车静帧  ·  " + labels[i] + "  " + shown.getWidth() + " × "
                         + shown.getHeight() + "  ·  " + ReleaseInfo.VERSION + "  ·  请关灯后截主屏");
@@ -3416,7 +3427,7 @@ public final class SettingsActivity extends Activity {
                 lockHint.setText(!bright?"请先开启画质增强":AdaptiveGles.failed()?"GPU 暂不可用，已自动回退兼容模式":
                         classic?"兼容模式生效中，展开更多可查看设置":"");
                 lockHint.setVisibility(bright && !classic && !AdaptiveGles.failed()?View.GONE:View.VISIBLE);
-                advancedState.setText(fish?"畸变校正"+(dewarp>0?"已开":"已关")+"   ·   兼容模式"+(classic?"已开":"已关"):"兼容模式与亮度设置");
+                advancedState.setText(fish?(ProfileStore.sideRow(prefs)==SideRow.UPPER?"左右在上排":"左右在下排")+" · 校正"+(dewarp>0?"开":"关")+" · 兼容模式"+(classic?"开":"关"):"自由布局 · 手动选区");
                 styleExpandButton(expandPicture,pictureExpanded);
                 expandPicture.setContentDescription((pictureExpanded?"收起":"展开")+"高级画面设置");
                 for(int i=0;i<2;i++) {

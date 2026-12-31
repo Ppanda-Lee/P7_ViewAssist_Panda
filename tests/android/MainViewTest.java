@@ -11,6 +11,71 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=31,manifest=Config.NONE)
 public class MainViewTest {
+    @Test public void sideRowSurvivesModeChangesAndRefreshesBothLenses() throws Exception {
+        SharedPreferences p=RuntimeEnvironment.getApplication().getSharedPreferences("side-row-test",0);
+        ProfileStore.initialize(p,true);
+        assertEquals(SideRow.LOWER,ProfileStore.sideRow(p));
+        ViewProfile custom=ViewProfile.preset(ViewProfile.ROAD,true).edited(-90,6,200,400,79);
+        ProfileStore.save(p,true,custom,custom);
+        int rev=p.getInt(ProfileStore.REVISION,0);
+        DewarpGles.resetSlots();
+        DewarpGles.configure(true,1,"LEFT","RIGHT",p,true);
+        ProfileStore.setSideRow(p,true);
+        assertEquals(rev+1,p.getInt(ProfileStore.REVISION,0));
+        DewarpGles.configure(true,1,null,null,p,true);
+        for(String name:new String[]{"primary","secondary"}){
+            java.lang.reflect.Field f=DewarpGles.class.getDeclaredField(name);
+            f.setAccessible(true);
+            assertEquals(SideRow.UPPER,((DewarpGles.Lens)f.get(null)).row);
+        }
+        ProfileStore.setFree(p,true);
+        ProfileStore.setFree(p,false);
+        assertEquals(SideRow.UPPER,ProfileStore.sideRow(p));
+        ProfileStore.setSideRow(p,false);
+        assertEquals(SideRow.LOWER,ProfileStore.sideRow(p));
+        assertTrue(ProfileStore.load(p,true).sameView(custom));
+        DewarpGles.resetSlots();
+    }
+
+    private static android.view.View find(android.view.View view,String description) {
+        if(description.equals(view.getContentDescription())) return view;
+        if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++){
+                android.view.View match=find(group.getChildAt(i),description);
+                if(match!=null) return match;
+            }
+        }
+        return null;
+    }
+
+    @Test @Config(qualifiers="zh-rCN-w1200dp-h900dp-land-192dpi")
+    public void pictureSwitchPersistsAndCanRevert() {
+        SharedPreferences p=RuntimeEnvironment.getApplication().getSharedPreferences("cameraassist",0);
+        ProfileStore.initialize(p,true);
+        for(boolean expected:new boolean[]{false,true}){
+            var ctrl=org.robolectric.Robolectric.buildActivity(SettingsActivity.class).setup();
+            try {
+                android.view.View root=ctrl.get().getWindow().getDecorView();
+                android.view.View expand=find(root,"展开高级画面设置");
+                assertNotNull(expand);
+                expand.performClick();
+                android.widget.Switch toggle=(android.widget.Switch)find(root,"镜头错位");
+                assertNotNull(toggle);
+                assertEquals(expected,toggle.isChecked());
+                java.util.Map<String,?> before=new java.util.HashMap<>(p.getAll());
+                toggle.performClick();
+                java.util.Map<String,?> after=new java.util.HashMap<>(p.getAll());
+                for(String key:new String[]{"avm_sides_upper",ProfileStore.REVISION}){
+                    before.remove(key);
+                    after.remove(key);
+                }
+                assertEquals(before,after);
+                assertEquals(expected?SideRow.LOWER:SideRow.UPPER,ProfileStore.sideRow(p));
+            } finally { ctrl.pause().stop().destroy(); }
+        }
+    }
+
     @Test public void independentFamilyEditsSurviveFreeLayout() {
         SharedPreferences p=RuntimeEnvironment.getApplication().getSharedPreferences("view-test",0);
         ProfileStore.initialize(p,true);

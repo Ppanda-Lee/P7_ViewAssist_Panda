@@ -226,11 +226,11 @@ public final class LivePreview {
         }
         void frame() {
             if(profile==null || view.getWidth()<1 || view.getHeight()<1) return;
-            SideView crop=new SideView(profile.forDisplay(strength),left,view.getWidth(),view.getHeight());
+            SideView crop=new SideView(profile.forDisplay(strength),left,view.getWidth(),view.getHeight(),row);
             Matrix m=new Matrix();
             m.setValues(crop.matrix(mirror));
             view.setTransform(m);
-            lens=new DewarpGles.Lens(left,strength,crop.road,crop.rearFit);
+            lens=new DewarpGles.Lens(left,strength,crop.road,crop.rearFit,row);
         }
         @Override public void onSurfaceTextureAvailable(SurfaceTexture texture,int w,int h) {
             frame();
@@ -265,7 +265,12 @@ public final class LivePreview {
         }
     }
 
+    private final SideRow row;
     LivePreview(Listener listener,TextureView... views) {
+        this(SideRow.LOWER,listener,views);
+    }
+    LivePreview(SideRow row,Listener listener,TextureView... views) {
+        this.row=row;
         service=bound;
         this.listener=listener;
         feeds=new Feed[views.length];
